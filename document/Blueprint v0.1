@@ -1,0 +1,272 @@
+# ENGINEERING COCKPIT
+## Product Vision & Foundation Blueprint
+
+**Document Version:** 0.1  
+**Status:** Initial Product Direction  
+**Product Type:** Hybrid Local-first Engineering Command Center  
+**Priority:** Balanced Monitoring & Management
+
+---
+
+# 1. Product Vision
+
+Engineering Cockpit is a centralized engineering command center designed to provide visibility, control, and coordination across software development environments, repositories, runtime services, engineering activities, and AI coding agents.
+
+The platform begins as a local-first engineering management system for individual developers, with an extensible architecture that supports future team collaboration and centralized engineering management.
+
+Its primary purpose is to reduce operational fragmentation, improve engineering visibility, simplify development environment management, and establish a structured foundation for human and AI-assisted software engineering workflows.
+
+### Vision Statement
+
+"One command center to observe, understand, manage, and coordinate the entire engineering ecosystem."
+
+### Core Philosophy
+
+- Visibility before intervention.
+- Monitoring and management must work together.
+- Safe by default, explicit authorization for mutations.
+- Local-first, team-ready architecture.
+- Reuse existing engineering infrastructure.
+- Resource-efficient operation.
+- Human-controlled AI agent execution.
+
+# 2. Problems to Solve
+
+The platform addresses the following engineering problems:
+
+1. Fragmented Visibility: Repository, runtime, testing, logs, and system information are distributed across different tools.
+2. Development Environment Complexity: Multiple repositories have different runtimes, dependencies, ports, and startup requirements.
+3. Limited Operational Awareness: Developers lack a centralized view of active processes, service health, resource consumption, and failures.
+4. Repository Coordination: Cross-repository changes, Git status, branch relationships, and development activities are difficult to track centrally.
+5. AI Agent Fragmentation: Coding agent tasks, context, execution progress, and implementation results are not centrally organized.
+6. Engineering Management Gaps: There is no unified view of engineering activities, quality signals, operational readiness, and delivery progress.
+
+# 3. Product Objectives
+
+### Primary Objectives
+
+- Provide a unified engineering ecosystem overview.
+- Centralize repository and development environment visibility.
+- Monitor local system resources and running services.
+- Provide controlled runtime orchestration.
+- Centralize development logs and operational events.
+- Organize testing, build, and quality information.
+- Provide AI coding agent coordination and governance.
+
+### Long-Term Objectives
+
+- Support multiple developers and shared engineering workspaces.
+- Introduce project and team-level engineering visibility.
+- Support engineering activity and delivery analytics.
+- Provide standardized engineering governance.
+- Enable extensible integrations with external development tools.
+
+# 4. Target Users
+
+### Phase 1 — Individual Engineer
+
+A developer managing multiple repositories, local services, testing workflows, and AI coding agents.
+
+### Phase 2 — Technical Lead / Engineering Manager
+
+A person who needs visibility into repository health, development activities, engineering quality, and team delivery.
+
+### Phase 3 — Engineering Team
+
+Multiple engineers collaborating through shared project registries, engineering activities, and management workflows.
+
+# 5. Product Principles
+
+1. Local-first: Core functionality must operate without requiring cloud infrastructure.
+2. Safe-by-default: Inspection is read-only unless an operation is explicitly authorized.
+3. Modular: Each major capability has a clear functional boundary.
+4. Lightweight: Runtime and background monitoring must respect available hardware resources through bounded polling, sampling, and local retention limits.
+5. Observable: Important operations must produce understandable status and diagnostic information.
+6. Extensible: Integrations must use replaceable adapters rather than hardcoded repository assumptions.
+7. Auditable: Management actions must have an execution history.
+8. Progressive: Build useful capabilities incrementally rather than introducing an oversized platform in the first release.
+
+# 6. Core Domain Entity Model & Product Domains
+
+### 6.0 Canonical Entity Hierarchy & Relationship Graph
+
+To ensure consistent architecture and resource associations across all modules (aligned with `ADR-008`, `ADR-009`, and `ADR-015`), Engineering Cockpit uses a **Unified Resource Registry** combined with an explicit **Relationship Graph**:
+
+- **Workspace:** The top-level logical engineering context and isolation boundary (Personal Workspace in Phase 1; Team/Organization Workspace in Phase 6).
+- **Registered Resources:** Independent engineering entities with a single registry identity that can be associated with one Primary Workspace and multiple Shared Workspaces:
+  - **Repository:** Git repositories (`Overview, Git, Branches, History, Configuration`).
+  - **Application:** Logical build/deployable unit produced by a repository (`Overview, Runtime, Dependencies, Configuration`).
+  - **Runtime Service:** Runnable processes/services (`Overview, Runtime, Process, Health, Logs`).
+  - **Database:** Local or connected data stores (`Overview, Connections, Schema, Health, Activity`).
+  - **Environment Profile:** Runtime environment definitions and variables (`Overview, Variables, Dependencies, Health`).
+  - **Test & Build Configurations:** Test suites (`Pytest, Jest, PHPUnit`) and build pipelines (`Vite, Webpack, Go Build`).
+  - **AI Agent Configuration & Tasks:** Agent profiles, task briefs, and execution reports.
+- **Explicit Directed Relationships (`ADR-015`):**
+  - `produces`: `Repository` → `Application`
+  - `runs_as`: `Application` → `Service`
+  - `depends_on`: `Service` → `Database` / `Service`
+  - `belongs_to`: `Resource` → `Workspace`
+  - `deployed_to`: `Application` → `Environment`
+
+### 6.1 Engineering Overview
+
+Central dashboard for:
+- Workspace health.
+- Repository status.
+- Runtime and service availability.
+- System resource utilization.
+- Recent engineering activities.
+- Critical warnings and alerts.
+
+### 6.2 Repository Management
+
+- Repository registry.
+- Branch and commit information.
+- Working tree status.
+- Staged, modified, and untracked files.
+- Commit history.
+- Cross-repository relationships.
+- Sensitive file protection.
+
+### 6.3 Runtime & Environment Management
+
+- Service registry.
+- Runtime and dependency detection.
+- Port monitoring.
+- Start and stop operations.
+- Selective runtime profiles.
+- Process ownership and lifecycle tracking (distinguishing **Managed Processes** spawned by Cockpit from **Observed External Processes** started outside Cockpit, plus orphan re-attachment across Cockpit restarts).
+- Service health checks.
+
+### 6.4 Quality & Testing
+
+- Test runner registry.
+- Test execution management.
+- Test result history.
+- Build status.
+- Static analysis integration.
+- Quality and portability checks.
+
+### 6.5 System Observability
+
+- CPU, RAM, and disk monitoring.
+- Process-level resource utilization.
+- Application logs (with bounded ring buffers and local retention policies).
+- Centralized event stream.
+- Error and warning detection.
+- Resource and operational history (separated into current state, historical events, and rolling telemetry snapshots).
+
+### 6.6 AI Agent & Governance
+
+- Agent task registry.
+- Task brief generator and repository context packaging (initial release focus).
+- Agent execution tracking and implementation report ledger.
+- Governance, human-in-the-loop approval gates, and safety checks.
+- Future active agent orchestration and Model Context Protocol (MCP) server/client integration.
+
+### 6.7 Engineering Management (Future)
+
+- Team and developer registry.
+- Project ownership.
+- Engineering activity overview.
+- Delivery tracking.
+- Quality metrics.
+- Team-level reporting.
+
+# 7. Product Scope Boundaries
+
+### Initial Release
+
+The first release is a personal, local-first Engineering Cockpit.
+
+It does not require:
+- Cloud hosting.
+- Multi-user authentication.
+- Remote agent execution.
+- Enterprise deployment infrastructure.
+- Replacement of existing Git tools.
+- Replacement of existing test frameworks.
+- Replacement of existing development infrastructure.
+
+### Future Expansion
+
+The architecture must allow future:
+- Multi-user access.
+- Team workspaces.
+- Shared project registries.
+- Role-based access control.
+- Centralized engineering reporting.
+- Remote integrations.
+
+# 8. High-Level Architecture & Technical Stack Direction
+
+### 8.1 Logical Components
+1. **Cockpit Frontend:** Engineering dashboard and management interface.
+2. **Cockpit Backend & Orchestrator:** API, business logic, monitoring scheduler, action execution orchestrator, and integration coordination.
+3. **Persistence Layer:** Configuration, resource registry, relationship graph, current state, historical events, telemetry snapshots, and audit records.
+4. **Monitoring Adapters:** Read-only adapters for Git, operating system, ports, processes, logs, and runtime health.
+5. **Runtime Adapters:** Controlled integration with existing development services and scripts.
+6. **Quality Adapters:** Test and build execution integrations.
+7. **AI Integration Layer:** Context generation, task tracking, governance, and Model Context Protocol (MCP) interfaces.
+
+### 8.2 Locked Technical Baseline (`ADR-054` to `ADR-056`)
+- **Backend & Orchestrator (`ADR-054`):** Python (`FastAPI` + `Asyncio` + `Pydantic v2`) — optimized for local OS/process inspection (`psutil`), asynchronous worker pools, script/Git orchestration, and AI/MCP integration.
+- **Frontend UI (`ADR-054`):** React + TypeScript (`Vite` + `Tailwind CSS` + `shadcn/ui` + `TanStack Query`).
+- **Application Delivery Shell (`ADR-055`):** Hybrid Web Dashboard (`localhost`) + Local Daemon/CLI in Phase 1–5, extensible to Desktop Shell (Tauri/Electron) and Server/Cloud deployments in Phase 6.
+- **Persistence Engine (`ADR-056`):** Embedded **SQLite (WAL Mode)** with `SQLAlchemy 2.0 Async` + `Alembic` migrations for Phase 1–5 Local-First operation, using the Repository Pattern to support **PostgreSQL** in Phase 6.
+
+# 9. Initial Safety & Action Control Model
+
+### 9.1 Core Safety Rules
+- Monitoring operations default to read-only.
+- No automatic Git mutations.
+- No destructive filesystem operations.
+- No automatic dependency installation.
+- No automatic database migrations.
+- No production service startup.
+- No credential exposure in UI, logs, or telemetry (automatic secret redaction and `.env` protection).
+- Runtime operations require explicit user initiation.
+- Process termination defaults strictly to **Managed Processes** owned by Cockpit; terminating an **Observed External Process** is blocked by default unless the user explicitly authorizes an External Process Override.
+- Every management operation must record its outcome in an immutable local audit trail.
+- Local telemetry, logs, and snapshots must enforce bounded disk/memory quotas to prevent host degradation.
+
+### 9.2 Action Risk Classification (`ADR-021`)
+Every operational action in Cockpit is governed by a 5-tier risk classification:
+1. **Read-Only:** Passive inspection (e.g., *Inspect Repository, View Logs/Metrics*) — requires no operational privilege.
+2. **Safe Action:** Non-mutating navigation or helper actions (e.g., *Open Repository in IDE/Terminal*).
+3. **Controlled Action:** Standard authorized state transitions (e.g., *Start Approved Service Profile, Checkout Branch, Run Test Suite*).
+4. **Confirmed Action:** Disruptive operations requiring explicit confirmation dialog (e.g., *Restart/Stop Active Service, Rollback Configuration*).
+5. **Restricted Action:** High-risk operations blocked by default or gated behind strict policy overrides (e.g., *Execute Arbitrary Script, Terminate External Unowned Process*).
+
+# 10. Product Success Criteria
+
+The initial product should demonstrate that:
+
+1. All registered repositories can be monitored from one interface.
+2. Git working tree status can be inspected without altering repository state.
+3. System resource usage is visible.
+4. Development services can be monitored centrally.
+5. Approved runtime profiles can be started and stopped safely.
+6. Logs can be inspected from a centralized interface.
+7. Testing can be triggered and results reviewed.
+8. AI task briefs can be generated from repository context.
+9. Management operations have an auditable history.
+10. The Cockpit operates within acceptable local resource constraints.
+
+# 11. Product Development Strategy
+
+Build progressively through validated phases:
+
+- Phase 0: Product Discovery & Specification.
+- Phase 1: Foundation & Engineering Overview.
+- Phase 2: Repository Intelligence & Observability.
+- Phase 3: Runtime & Environment Management.
+- Phase 4: Quality & Testing Management.
+- Phase 5: AI Agent & Governance.
+- Phase 6: Team Readiness & Expansion.
+
+Each phase requires documented deliverables, acceptance criteria, and validation before the next phase begins.
+
+---
+
+**End of Product Vision & Foundation Blueprint v0.1**

@@ -1,0 +1,18 @@
+[project]
+name = "engineering-cockpit-backend"
+version = "0.1.0"
+description = "Engineering Cockpit — Local-First Engineering Command Center Backend & Orchestrator"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "sqlalchemy>=2.0.36",
+    "aiosqlite>=0.20.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.6.0",
+    "psutil>=6.1.0",
+]
+
+[project.scripts]
+cockpit = "app.cli:main"
+

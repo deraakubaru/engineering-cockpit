@@ -1,0 +1,458 @@
+# ENGINEERING COCKPIT
+## Canonical Architecture Decision Register (Reconciled v1.2)
+
+**Document:** `ENGINEERING-COCKPIT-ADR-REGISTER.md`  
+**Version:** 1.3 — Verified Baseline + Technical Stack Locked (ADR-001 to ADR-056)  
+**Date:** 10 November 2026  
+**Scope:** ADR-001 through ADR-056  
+**Aligned Blueprint:** `Blueprint v0.1` (Product Vision & Foundation Blueprint)  
+**Status:** Active — Ready for Phase 1 Implementation
+
+---
+
+## 1. Root Cause Diagnosis (Mengapa ADR Sempat Berantakan?)
+
+Dari hasil audit terhadap file transkrip asli (`Lanjut Engineering Cockpit`, `lock adr 014 sturcture`, dan `lanjut adr observability`), ditemukan penyebab utama mengapa terjadi duplikasi dan celah nomor ADR:
+
+1. **Pecahnya Konteks Akibat *"Context Window Full"* (6 Sesi Chat Terpisah):**
+   Setiap ~8–10 keputusan, sesi chat penuh dan dilanjutkan di room baru hanya dengan mem-paste keputusan terakhir:
+   - **Sesi 1 (`ADR-001` – `ADR-013`):** Fondasi Aplikasi, Workspace, dan Resource Registry.
+   - **Sesi 2 (`ADR-013` – `ADR-022`):** Detail Page, Relationship Graph, Discovery, Monitoring, Alerting, Control, dan Action Execution *(berakhir karena Context Window Full di ADR-022)*.
+   - **Sesi 3 (`ADR-022` – `ADR-037`):** Workspace Isolation, Authorization, Deployment, Home/Nav UX, Configuration Versioning, dan Extension Trust.
+   - **Sesi 4 (`ADR-037` – `ADR-041`):** Self-Observability, Backup & Recovery, Deployment, dan Multi-Tenancy *(berakhir karena Context Window Full di ADR-041)*.
+   - **Sesi 5 (`ADR-041` – `ADR-049`):** Identity, Authorization, Audit, Notification, Search, API, Data Persistence, dan Hierarchical Configuration.
+   - **Sesi 6 (`ADR-049` – `ADR-053`):** Background Jobs, Operational Intelligence, Incident Management, dan Enterprise Disaster Recovery.
+2. **Efek Samping Lupa Konteks Antar-Sesi:**
+   Karena sesi baru tidak membaca daftar ADR dari sesi 2–3 sebelumnya, AI menanyakan ulang topik yang sudah diputuskan (mis. *Discovery* ditanyakan di `ADR-010` dan `ADR-016`; *Alerting* di `ADR-020` dan `ADR-045`; *Workspace Isolation* di `ADR-023` dan `ADR-041`; *Authorization* di `ADR-024` dan `ADR-043`; *Deployment* di `ADR-025` dan `ADR-040`; *Backup* di `ADR-039` dan `ADR-053`).
+3. **Eskalasi Skala (Local-First vs. Enterprise Platform):**
+   Pada Sesi 1–2, fokus masih sangat dekat dengan **Blueprint v0.1 (Local-first Developer Cockpit)**. Namun pada Sesi 4–6, diskusi bergeser ke arsitektur platform skala enterprise. Oleh karena itu, dokumen ini menyatukan kembali seluruh ADR dengan **Phase Tagging** (`Foundation / Phase 1–5 Local` vs. `Advanced / Phase 6 Team & Enterprise`).
+
+---
+
+## 2. Decision Status & Phase Convention
+
+| Status | Meaning |
+|---|---|
+| `DECIDED` | Keputusan telah diverifikasi langsung dari transkrip asli dan dikunci |
+| `DECIDED (EXTENDS)` | Keputusan asli yang valid, namun secara arsitektur ditetapkan sebagai perluasan/pendalaman dari ADR nomor sebelumnya agar tidak membuat sistem ganda |
+| `RECONCILED` | Keputusan yang direkonstruksi dari ringkasan sesi & Blueprint v0.1 untuk mengisi nomor transisi antar-sesi (`028–034`, `036`, `043–048`) |
+
+---
+
+# 3. Canonical ADR Decision Registry (ADR-001 to ADR-053)
+
+## Domain A — Workspace, Registry & Relationship Foundation (ADR-001 to ADR-016)
+
+| ADR | Canonical Title | Decision | Blueprint Phase | Status |
+|---|---|---|---|---|
+| ADR-001 | Application Experience & Structure | D — Hybrid (Dashboard + Workspace + Command Center, Dashboard as Landing Page) | Phase 1 | DECIDED |
+| ADR-002 | Workspace Context | C — Hybrid Context (Overview Always Global; Modules Global or Workspace-Filtered) | Phase 1 | DECIDED |
+| ADR-003 | Workspace Definition | C — Hybrid Logical Engineering Environment (Multiple Folder Roots + Multi-Location Repos) | Phase 1 | DECIDED |
+| ADR-004 | Workspace Context Switching | C — Hybrid Context-Preserving Switching (Stay in Module if Relevant, Else Overview) | Phase 1 | DECIDED |
+| ADR-005 | Workspace Registration | C — Explicit Workspace Registration & Guided Setup | Phase 1 | DECIDED |
+| ADR-006 | Engineering-Aware Discovery | C — Scoped Discovery (Git, NTFS Junction Detection, `AGENTS.md`/`INDEX.md` & `local-sandbox`) | Phase 1 | DECIDED |
+| ADR-007 | Workspace Lifecycle | C — Managed Lifecycle Supporting Archive (Non-Destructive) | Phase 1 | DECIDED |
+| ADR-008 | Repository Association Model | Primary + Shared Association | Phase 1 | DECIDED |
+| ADR-009 | Unified Resource Association | B — Unified Resource Registry with Resource-Specific Ownership | Phase 1 | DECIDED |
+| ADR-010 | Resource Discovery & Registry Refresh | B — Hybrid Refresh Strategy (Manual + Lightweight Change Detection) | Phase 1 | DECIDED |
+| ADR-011 | Global Resource Registry | C — Hybrid Registry Model (Unified Inventory + Specific Detail Pages) | Phase 1 | DECIDED |
+| ADR-012 | Resource Registry Experience | C — Hybrid Registry Interface (Unified Overview + Category Tabs) | Phase 1 | DECIDED |
+| ADR-013 | Resource Detail Experience | C — Hybrid Resource Detail (Quick Drawer + Dedicated Page + Quick Actions) | Phase 1 | DECIDED |
+| ADR-014 | Detail Page Structure | C — Shared Shell + Specialized Content | Phase 1 | DECIDED |
+| ADR-015 | Resource Relationship Model | C — Relationship Graph (Explicit Typed & Directed Edges) | Phase 1–2 | DECIDED |
+| ADR-016 | Resource Discovery & Registration Pipeline | C — Hybrid Discovery & Registration (Extends ADR-006 & ADR-010) | Phase 1 | DECIDED (EXTENDS) |
+
+### ADR-001 — Application Experience & Structure (Verifikasi Transkrip `firstofall.html`)
+- **Keputusan:** D — Hybrid Application Structure dengan Dashboard sebagai Landing Page.
+- **Menggabungkan Tiga Pendekatan:**
+  1. *Dashboard-centric:* Pusat informasi dan kondisi engineering ecosystem.
+  2. *Workspace-centric:* Pengelolaan repository dan aktivitas berdasarkan workspace/project.
+  3. *Command-center-centric:* Pusat monitoring, operasional, dan controlled actions.
+- **Struktur Peta Aplikasi (Application Map):**
+  - `Overview (Landing)`: Global engineering health, alerts, resource usage, recent activities.
+  - `WORKSPACE`: `Resource Registry`, `Repositories`, `Projects & Workspaces`.
+  - `OPERATIONS`: `Runtime & Services`, `System Observability`, `Logs & Events`.
+  - `ENGINEERING`: `Quality & Testing`, `AI Agents`, `Engineering Knowledge Base & Sessions`.
+  - `SYSTEM`: `Activity History & Audit`, `Settings & Configuration`.
+
+### ADR-002 — Workspace Context (Verifikasi Transkrip `firstofall.html`)
+- **Keputusan:** C — Hybrid Workspace Context (`Global Context` + `Workspace Context`).
+- **Aturan Perilaku Kanonikal:**
+  - `Overview`: **Selalu Global** (melihat seluruh engineering ecosystem tanpa harus memilih workspace terlebih dahulu).
+  - `Repository`, `Runtime & Services`, `Observability`, `Quality & Testing`, `AI Agents`: **Global atau Workspace-filtered**.
+  - `Settings`: **Global dan Workspace-specific** bila diperlukan.
+- **Tiga Prinsip Desain:**
+  1. Mengganti workspace tidak mengubah konfigurasi global.
+  2. Filter workspace harus konsisten ketika berpindah modul.
+  3. Resource yang belum terasosiasi dengan workspace tetap tampil melalui Global Context.
+
+### ADR-003 — Workspace Definition (Verifikasi Transkrip `firstofall.html`)
+- **Keputusan:** C — Hybrid Workspace Model (*Logical Engineering Environment*).
+- **Aturan Perilaku:**
+  - Satu workspace dapat memiliki satu atau beberapa `Folder Roots` (contoh: `C:\laragon\www\`).
+  - Repository dapat diregistrasikan dari lokasi berbeda dan tidak wajib berada di bawah folder root workspace.
+  - Workspace mengasosiasikan repository, service, runtime profile, test/build config, dan aktivitas tanpa pernah memindahkan atau mengubah file fisik di disk.
+
+### ADR-004 — Workspace Context Switching (Verifikasi Transkrip `firstofall.html`)
+- **Keputusan:** C — Hybrid Context-Preserving Switching.
+- **Aturan Perilaku:**
+  - Workspace selector diletakkan di bagian atas sidebar/top navigation (menampilkan *Global Overview*, daftar workspace, workspace terakhir digunakan, *Create Workspace*, dan *Manage Workspaces*).
+  - Saat user berpindah workspace: **tetap berada di modul yang sama** jika modul tersebut relevan di workspace baru (hanya datanya yang terfilter), dan jika sedang membuka detail resource spesifik yang tidak ada di workspace baru, otomatis diarahkan ke `Overview`.
+
+### ADR-005 s/d ADR-007 — Registration, Engineering-Aware Discovery & Lifecycle
+- **ADR-005 (Workspace Registration):** Pendaftaran workspace dilakukan secara eksplisit dan terpusat.
+- **ADR-006 (Engineering-Aware Discovery — Disesuaikan dengan Audit `C:\laragon\www\`):**
+  - Scanner mengenali repository Git, bahasa/framework (`Laravel/PHP`, `React/Vite`, `Go/Gin`, `Python`), serta file tata kelola yang sudah ada (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `docs/codebase/INDEX.md`).
+  - **NTFS Junction & Symlink Awareness:** Scanner wajib mendeteksi *NTFS Directory Junctions* (seperti `C:\laragon\www\local-sandbox` → `web-daily\local-sandbox` dan `system-handbook` → `web-daily\system-handbook`) agar tidak terjadi duplikasi inventaris resource.
+  - **Existing Harness Reuse:** Mendeteksi dan mengintegrasikan infrastruktur `local-sandbox` (`test-runner-registry.cjs`, `check-sql-portability.cjs`, Mock Gateway `:8090`, dan skrip PowerShell).
+- **ADR-007 (Workspace Lifecycle):** Mendukung siklus hidup administratif termasuk status `Archived` tanpa menghapus file fisik di disk.
+
+### ADR-008 — Repository Association Model (Verifikasi Transkrip Sesi 1)
+- **Keputusan:** Primary + Shared Association.
+- **Aturan Desain:**
+  - Satu repository hanya diregistrasikan **satu kali** di Cockpit (satu registry identity, tanpa duplikasi data).
+  - Memiliki satu **Primary Workspace** (owner association) dan dapat memiliki beberapa **Shared Workspace**.
+  - Git status dan informasi aktual tetap berasal dari repository fisik yang sama.
+  - Perubahan konfigurasi utama tidak boleh menghasilkan konfigurasi repository yang saling bertentangan.
+  - Shared association tidak otomatis memberikan hak operasi Git atau filesystem (mengikuti aturan authorization).
+
+### ADR-009 — Unified Resource Association (Verifikasi Transkrip Sesi 1)
+- **Keputusan:** B — Unified Resource Association.
+- **Cakupan Resource:** `Repository` (Git), `Runtime Service` (Flask, React, Laravel, Go), `Test Configuration` (Pytest, Jest, PHPUnit), `Build Configuration` (Vite, Webpack, Go Build), `Environment Profile`, dan `AI Agent Configuration`.
+- **Arsitektur Logis (Pemisahan 3 Konsep):**
+  1. **Resource Registry:** Identitas dan metadata resource.
+  2. **Workspace Association:** Hubungan resource dengan workspace.
+  3. **Resource Configuration:** Konfigurasi sesuai karakteristik masing-masing resource (unified association tidak memaksakan lifecycle/ownership yang identik untuk semua jenis resource).
+
+### ADR-010 — Resource Discovery & Registry Refresh (Verifikasi Transkrip Sesi 1)
+- **Keputusan:** B — Hybrid Refresh Strategy.
+- **Mekanisme:**
+  - *Initial Discovery:* Manual saat workspace dibuat.
+  - *Manual Rescan:* User dapat menjalankan kapan saja.
+  - *Change Detection:* Mendeteksi perubahan metadata secara ringan dan menampilkannya sebagai *Candidate Update*.
+  - *Registry Update:* Membutuhkan persetujuan user (tidak otomatis mengubah konfigurasi yang sudah disetujui; pencocokan repo yang pindah lokasi wajib memeriksa identitas Git, bukan hanya nama folder).
+- **Resource State Model:** `Discovered`, `Candidate`, `Registered`, `Changed`, `Unavailable`, `Archived`.
+
+### ADR-011 — Global Resource Registry (Verifikasi Transkrip Sesi 1)
+- **Keputusan:** C — Hybrid Registry Model.
+- **Prinsip Desain:**
+  - Satu halaman utama **Resource Registry** pada Global Context sebagai pusat inventaris seluruh resource engineering (dengan search lintas tipe dan filter berdasarkan `type`, `workspace`, `status`, dan `location`).
+  - Satu resource tidak diduplikasi meskipun digunakan beberapa workspace.
+  - Global Registry menjadi pusat inventaris, bukan tempat seluruh konfigurasi ditumpuk; setiap jenis resource tetap memiliki detail page dan management interface masing-masing.
+
+### ADR-012 — Resource Registry Experience (Verifikasi Transkrip Sesi 1)
+- **Keputusan:** C — Hybrid Registry Interface.
+- **Struktur Dua Lapisan:**
+  - **Layer 1 — Unified Overview:** Menampilkan total registered resources, distribusi per kategori, resource yang `Changed`, resource yang `Unavailable`, dan recent registry activities.
+  - **Layer 2 — Category-based Management:** Menggunakan tab (`All Resources`, `Repositories`, `Services`, `Testing`, `Build`, `Environments`, `AI Agents`) dengan filter konsisten, search lintas kategori, quick actions sesuai jenis resource, dan konfirmasi wajib untuk destructive action.
+
+### ADR-013 — Resource Detail Experience (Verifikasi Transkrip Sesi 1)
+- **Keputusan:** C — Hybrid Resource Detail.
+- **Tiga Mekanisme Interaksi:**
+  - **Quick Inspection:** *Side drawer* untuk melihat informasi ringkas (mis. branch/commit/working tree untuk repo; status/PID/port/health untuk service).
+  - **Full Inspection:** *Dedicated detail page* untuk konfigurasi dan informasi lengkap.
+  - **Quick Actions:** Aksi kontekstual langsung dari registry sesuai kemampuan resource dan authorization.
+
+### ADR-014 — Detail Page Structure (Verifikasi Transkrip Sesi 2)
+- **Keputusan:** C — Shared Shell + Specialized Content.
+- **Shared Shell (Wajib di setiap resource):**
+  - Resource Header & Identity, Status & Metadata, Workspace Associations, Activity History, Contextual Quick Actions, serta Breadcrumb & Navigation.
+- **Specialized Content (Mengikuti karakteristik resource):**
+  - *Repository:* `Overview`, `Git`, `Branches`, `History`, `Configuration`.
+  - *Service:* `Overview`, `Runtime`, `Process`, `Health`, `Logs`.
+  - *Database:* `Overview`, `Connections`, `Schema`, `Health`, `Activity`.
+  - *Application:* `Overview`, `Runtime`, `Dependencies`, `Configuration`.
+  - *Environment:* `Overview`, `Variables`, `Dependencies`, `Health`.
+
+### ADR-015 — Resource Relationship Model (Verifikasi Transkrip Sesi 2)
+- **Keputusan:** C — Relationship Graph.
+- **Prinsip Arsitektur:**
+  - Setiap resource memiliki identitas independen dan dapat terhubung melalui relasi eksplisit yang memiliki tipe dan arah jelas (tidak terkunci pada parent-child tunggal).
+  - **Tipe Relasi Canonical:**
+    - `produces` (`Repository` → `Application`)
+    - `runs_as` (`Application` → `Service`)
+    - `depends_on` (`Service` → `Database` / `Service`)
+    - `belongs_to` (`Resource` → `Workspace`)
+    - `deployed_to` (`Application` → `Environment`)
+  - Mendukung dependency visualization dan impact analysis lintas workspace sesuai authorization.
+
+### ADR-016 — Resource Discovery & Registration Pipeline (Verifikasi Transkrip Sesi 2 — Direkonsiliasi dengan ADR-006 & ADR-010)
+- **Keputusan:** C — Hybrid Discovery & Registration.
+- **Rekonsiliasi:** Menyatukan aturan scanner (ADR-006) dan refresh state (ADR-010) ke dalam satu alur pipeline resmi:
+  `Workspace Scanner` → `Resource Discovery` → `Candidate Resources` → `Review & Confirmation` → `Registered Resources` → `Continuous Monitoring`.
+- **Prinsip Kunci:** *Discovery*, *Registration*, dan *Monitoring* adalah **tiga lifecycle berbeda** dan tidak boleh dicampur menjadi satu proses otomatis tanpa konfirmasi user.
+
+---
+
+## Domain B — Monitoring, Control, Core Engineering Capabilities & Extensibility (ADR-017 to ADR-037)
+
+| ADR | Canonical Title | Decision | Blueprint Phase | Status |
+|---|---|---|---|---|
+| ADR-017 | Hybrid Monitoring Architecture | C — Polling + Event-Driven + Reconciliation | Phase 2 | DECIDED |
+| ADR-018 | Hybrid Monitoring Execution Architecture | C — Centralized Scheduler & Dispatcher + Local Engine/Worker Pool + Optional Remote Agents | Phase 2 | DECIDED |
+| ADR-019 | Hybrid State + Historical Events | C — Current State + Historical Events + Monitoring Snapshots | Phase 1–2 | DECIDED |
+| ADR-020 | Hybrid Alert Management | C — Alert Rules, Severity, Lifecycle, Dashboard Inbox, Channels, Deduplication & Suppression | Phase 2 | DECIDED |
+| ADR-021 | User Interaction & Hybrid Control Model | C — Observability + Capability/Risk-Based Operational Control | Phase 3 | DECIDED |
+| ADR-022 | Hybrid Action Execution Architecture | C — Action Orchestrator + Auth/Risk Validation + Resource Execution Adapters | Phase 3 | DECIDED |
+| ADR-023 | Policy-Based Workspace Isolation | C — Policy-Based Workspace Operational Boundaries | Phase 1–3 | DECIDED |
+| ADR-024 | Hybrid Authorization Model | C — RBAC + Resource-Scoped Permissions & Risk Confirmation | Phase 3 / Phase 6 | DECIDED |
+| ADR-025 | Hybrid Deployment Architecture | C — Local-First Core Extensible to Multi-Profile Deployment | Phase 1 / Phase 6 | DECIDED |
+| ADR-026 | Hybrid Home Experience | C — Unified Ecosystem Overview + Actionable Engineering Signals | Phase 1 | DECIDED |
+| ADR-027 | Hybrid Workspace Navigation | C — Global/Workspace Switcher + Consistent Domain Navigation | Phase 1 | DECIDED |
+| ADR-028 | Repository Intelligence & Git Safety Adapter | C — Read-Only Working Tree Inspection & Sensitive File Protection | Phase 2 | RECONCILED |
+| ADR-029 | Runtime Service & Process Ownership Lifecycle | C — Managed vs. Observed Process Tracking, Port Monitoring & Safe Profiles | Phase 3 | RECONCILED |
+| ADR-030 | Quality, Build & Test Runner Integration | C — Adapter-Based Test/Build Execution & Result History | Phase 4 | RECONCILED |
+| ADR-031 | Centralized Application Log & Event Stream | C — Bounded Log Aggregation, Filtering & Error Detection | Phase 2–3 | RECONCILED |
+| ADR-032 | AI Agent Task Brief & Context Governance | C — Repository Context Bundler, Task Briefs & Execution Report Tracking | Phase 5 | RECONCILED |
+| ADR-033 | AI Agent Execution Safety & MCP Interface | C — Human-Controlled Agent Execution & Model Context Protocol (MCP) | Phase 5 | RECONCILED |
+| ADR-034 | Environment Profile & Secret Sanitization | C — Scoped Environment Profiles with Zero-Credential Exposure | Phase 3 | RECONCILED |
+| ADR-035 | Hybrid Configuration Versioning | C — Revision-Based Configuration History, Diffs, Validation & Rollback | Phase 3 | DECIDED |
+| ADR-036 | Extension & Adapter Architecture | C — Pluggable Provider/Adapter Architecture with Capability Manifests | Phase 2–4 | RECONCILED |
+| ADR-037 | Policy-Based Extension Trust | C — Trust Classification (Official, Verified, Community, Local Custom) & Permissions | Phase 4–6 | DECIDED |
+
+### ADR-017 — Hybrid Monitoring Architecture (Verifikasi Transkrip Sesi 2)
+- **Keputusan:** C — Hybrid Monitoring Architecture.
+- **Tiga Mekanisme Monitoring:**
+  1. **Polling:** Memeriksa kondisi aktual resource secara berkala (interval dapat berbeda per resource dan memperhatikan CPU/memory/network).
+  2. **Event-Driven:** Menangkap perubahan dan aktivitas secara langsung jika resource mendukung emisi event.
+  3. **Reconciliation:** Memastikan status di Cockpit selalu terkoreksi sesuai kondisi aktual jika ada event yang terlewat, serta membedakan *last known status* dari *actual condition*.
+
+### ADR-018 — Hybrid Monitoring Execution Architecture (Verifikasi Transkrip Sesi 2)
+- **Keputusan:** C — Centralized Orchestration dengan Hybrid Execution.
+- **Komponen:**
+  - *Centralized Scheduler:* Mengatur kapan monitoring dijalankan.
+  - *Execution Dispatcher:* Menentukan lokasi eksekusi.
+  - *Local Engine & Worker Pool:* Menjalankan pemeriksaan pada workspace lokal secara paralel/asynchronous (fokus MVP Phase 1–5).
+  - *Remote Agents (Opsional):* Tersedia untuk kebutuhan lintas mesin di fase lanjut tanpa menjadi prasyarat MVP.
+  - *Reconciliation:* Memastikan hasil monitoring tetap konsisten dengan timestamp dan execution status.
+
+### ADR-019 — Hybrid State + Historical Events (Verifikasi Transkrip Sesi 2)
+- **Keputusan:** C — Memisahkan penyimpanan data monitoring menjadi 3 kategori dengan retention policy masing-masing:
+  1. **Current State:** Kondisi resource terkini (akses cepat, membedakan kondisi `healthy`, `stale`, dan `unavailable`).
+  2. **Historical Events:** Perubahan status dan kejadian penting secara kronologis (tidak setiap hasil polling disimpan sebagai event; hanya transisi/kejadian relevan).
+  3. **Monitoring Snapshots:** Rekaman metrik berkala (mis. CPU/RAM) berdasarkan kebijakan sampling untuk analisis tren.
+
+### ADR-020 — Hybrid Alert Management (Verifikasi Transkrip Sesi 2)
+- **Keputusan:** C — Centralized Alert Management.
+- **Alur & Komponen:**
+  `Monitoring Detection` → `Alert Evaluation (Alert Rules)` → `Severity Classification (Info, Warning, Critical)` → `Deduplication & Suppression` → `Alert Inbox (Open, Acknowledged, Resolved)` → `Dashboard / Desktop Notification / External Channels`.
+- **Prinsip:** Tidak semua monitoring event menjadi alert; alert otomatis resolved saat kondisi pulih; Dashboard Inbox tetap menjadi pusat pengelolaan masalah.
+
+### ADR-021 — User Interaction & Hybrid Control Model (Verifikasi Transkrip Sesi 2)
+- **Keputusan:** C — Hybrid Control Model (Observability + Authorized Operational Control).
+- **Klasifikasi Risiko Aksi Canonical:**
+  - `Inspect Repository` → **Read-only** (tidak membutuhkan privilege operasional).
+  - `Open Repository` → **Safe action**.
+  - `Checkout Branch` / `Start Service` → **Controlled action**.
+  - `Restart Service` → **Confirmed action** (wajib konfirmasi user).
+  - `Execute Arbitrary Script` → **Restricted action**.
+- Setiap aksi wajib memiliki definisi capability, validasi otorisasi, dan dicatat ke dalam *Activity History*.
+
+### ADR-022 — Hybrid Action Execution Architecture (Verifikasi Transkrip Sesi 2)
+- **Keputusan:** C — Hybrid Execution Architecture.
+- **Alur Eksekusi:**
+  `Frontend` → `API Layer` → `Action Orchestrator` → `Authorization` → `Risk Validation` → `Execution Dispatcher` → `Resource Adapters (Git / Service / Database / Test Adapter)` → `Result & Execution History`.
+- **Prinsip Kunci:** *Monitoring Execution* (ADR-018) dan *Operational Action Execution* (ADR-022) **dipisahkan secara tegas** agar monitoring tidak pernah mengeksekusi mutasi.
+
+### ADR-023 s/d ADR-027 — Isolasi, Otorisasi, Deployment & UX Navigasi (Verifikasi Sesi 3)
+- **ADR-023 (Policy-Based Workspace Isolation):** Mengatur batas isolasi berbasis policy antar-workspace (fondasi yang diperluas ke skala multi-tenant di ADR-041).
+- **ADR-024 (Hybrid Authorization Model):** Menggabungkan RBAC dengan *Resource-Scoped Permissions* serta konfirmasi berbasis risiko aksi dari ADR-021.
+- **ADR-025 (Hybrid Deployment Architecture):** Menetapkan bahwa Cockpit dibangun sebagai satu arsitektur inti yang dapat berjalan lokal terlebih dahulu dan diperluas ke deployment server/cloud (diperinci komponen siklus hidupnya di ADR-040).
+- **ADR-026 (Hybrid Home Experience):** Halaman utama menggabungkan ringkasan kesehatan ekosistem, status repository/service, pemakaian resource sistem, aktivitas terbaru, dan alert penting (Blueprint Domain 6.1).
+- **ADR-027 (Hybrid Workspace Navigation):** Navigasi konsisten yang menghubungkan *Global Context*, *Workspace Context Switcher*, dan domain-domain fungsional Cockpit.
+
+### ADR-028 s/d ADR-034 & ADR-036 — Domain Fungsional Blueprint v0.1 (Rekonsiliasi Celah Sesi 3)
+Untuk memastikan seluruh **Core Product Domains (Blueprint v0.1 Bagian 6.2–6.6 & Bagian 9)** memiliki landasan ADR yang eksplisit di antara ADR-027 dan ADR-037:
+- **ADR-028 (Repository Intelligence & Git Safety Adapter — Blueprint 6.2 & 9):** Inspeksi Git bersifat 100% read-only (status working tree, staged/modified/untracked, branch, commit history, relasi lintas-repo) tanpa mutasi Git otomatis dan dilengkapi proteksi file sensitif.
+- **ADR-029 (Runtime Service & Process Ownership Lifecycle — Blueprint 6.3 & 9):** Mencakup deteksi runtime/dependensi, port monitoring, selective runtime profiles, health checks, dan pembatasan terminasi proses **hanya pada proses yang dimiliki/dijalankan oleh Cockpit** (*Cockpit-owned processes*).
+- **ADR-030 (Quality, Build & Test Runner Integration — Blueprint 6.4):** Registry test runner, pemicuan eksekusi test/build secara terkontrol, histori hasil test, dan integrasi static analysis/quality checks melalui adapter.
+- **ADR-031 (Centralized Application Log & Event Stream — Blueprint 6.5):** Sentralisasi log aplikasi dan operational event stream dengan deteksi error/warning serta batas retensi lokal agar tetap ringan.
+- **ADR-032 (AI Agent Task Brief & Context Governance — Blueprint 6.6):** Registry tugas AI coding agent, generator *Task Brief* dari konteks repository, dan pelacakan *Implementation Report*.
+- **ADR-033 (AI Agent Execution Safety & MCP Interface — Blueprint 6.6):** Eksekusi AI agent yang dikendalikan manusia (*human-controlled AI agent execution*), pemeriksaan governance/safety, dan kesiapan integrasi **Model Context Protocol (MCP)**.
+- **ADR-034 (Environment Profile & Secret Sanitization — Blueprint 6.3 & 9):** Pengelolaan profil environment lokal dengan aturan ketat **tanpa eksposur kredensial/secret** di UI, log, maupun telemetry.
+- **ADR-036 (Extension & Adapter Architecture — Blueprint 5.6 & 8):** Kontrak adapter yang dapat diganti (*replaceable adapters*) untuk monitoring, runtime, dan quality sebelum diatur kepercayaannya oleh ADR-037.
+
+### ADR-035 — Hybrid Configuration Versioning (Verifikasi Sesi 3)
+- **Keputusan:** C — Revision-based configuration history dengan change tracking, diffs, schema validation, dan controlled rollback.
+
+### ADR-037 — Policy-Based Extension Trust (Verifikasi Transkrip Sesi 4)
+- **Keputusan:** C — Trust Classification dan Permission-Based Execution untuk seluruh extension.
+- **Empat Level Trust Classification:**
+  1. `Official`: Dibangun dan dikelola oleh Engineering Cockpit.
+  2. `Verified`: Telah melewati proses verifikasi.
+  3. `Community`: Dikembangkan pihak eksternal.
+  4. `Local Custom`: Dibuat untuk kebutuhan internal/lokal.
+- **Security Principles:** Setiap extension wajib memiliki manifest, mendeklarasikan capabilities & permissions, melewati validasi kompatibilitas, meminta approval untuk high-risk permissions, mematuhi workspace isolation, dan dapat diaudit. *Trust level bukan pengganti permission (extension Official tetap tunduk pada authorization boundary).*
+
+---
+
+## Domain C — Self-Observability, Continuity & Platform Governance (ADR-038 to ADR-048)
+
+| ADR | Canonical Title | Decision | Blueprint Phase | Status |
+|---|---|---|---|---|
+| ADR-038 | Hybrid Self-Observability | C — Internal Health Checks, Metrics, Structured Logs, Events, Diagnostics & Self-Health Dashboard | Phase 1–2 | DECIDED |
+| ADR-039 | Hybrid Backup & Recovery | C — Backup Manager, Local/Remote Repo, Integrity Validation & Recovery Testing | Phase 2–3 | DECIDED |
+| ADR-040 | Hybrid Deployment & Installation Lifecycle | C — Local/Server/Self-Hosted/Cloud Profiles + Update, Migration & Rollback (Extends ADR-025) | Phase 1 / Phase 6 | DECIDED (EXTENDS) |
+| ADR-041 | Multi-Tenancy & Hybrid Workspace Isolation | C — Personal & Organizational Space + Collaboration Boundary (Extends ADR-023) | Phase 1 / Phase 6 | DECIDED (EXTENDS) |
+| ADR-042 | Hybrid Identity Architecture | C — Local Developer Identity (Phase 1–5) + Organizational Identity/SSO (Phase 6) | Phase 1 / Phase 6 | DECIDED |
+| ADR-043 | Granular Authorization & Permission Model | C — Policy Evaluation for RBAC & Resource-Scoped Permissions (Extends ADR-024) | Phase 6 | RECONCILED |
+| ADR-044 | Hybrid Audit Architecture | C — Immutable Audit Log for Management Actions, Security & Configuration Changes | Phase 1 / Phase 6 | RECONCILED |
+| ADR-045 | Hybrid Notification & Alerting Delivery | C — External Notification Routing, Throttling & Channel Adapters (Extends ADR-020) | Phase 3 / Phase 6 | RECONCILED |
+| ADR-046 | Hybrid Search & Discovery | C — Unified Search Across Registry, Repositories, Logs, Events & Configurations | Phase 2–3 | RECONCILED |
+| ADR-047 | Hybrid API & Integration Architecture | C — Consistent Core API + Event Streaming + CLI/Webhook/MCP Integrations | Phase 1–5 | RECONCILED |
+| ADR-048 | Data Architecture & Persistence Strategy | C — Local-First Embedded Storage (SQLite) + Scalable Server Storage Abstraction | Phase 1 / Phase 6 | RECONCILED |
+
+### ADR-038 — Hybrid Self-Observability (Verifikasi Transkrip Sesi 4)
+- **Keputusan:** C — Hybrid Self-Observability.
+- **Komponen:** `Health Checks`, `Metrics` (CPU, memory, latency, queue), `Structured Logs`, `Internal Events`, `Diagnostics`, dan `Self-Health Dashboard`.
+- **Prinsip Reliabilitas:**
+  - Cockpit wajib mendeteksi kegagalan komponennya sendiri tanpa bergantung penuh pada monitoring engine yang sedang dimonitor.
+  - Diagnostics tetap tersedia saat sebagian komponen gagal (*degraded operation*).
+  - Dikembangkan bertahap dan tidak boleh mengganggu workload utama pengguna.
+
+### ADR-039 — Hybrid Backup & Recovery (Verifikasi Transkrip Sesi 4)
+- **Keputusan:** C — Hybrid Backup & Recovery.
+- **Komponen:** `Backup Manager`, `Backup Repository` (`Local Backup` & `Remote Backup` terpisah dari instalasi utama), `Recovery Manager`, `Integrity Validation`, `Recovery Testing`, `Retention Policy`, dan `Disaster Recovery`.
+- **Prinsip Utama:** Mencakup database, konfigurasi, extension, dan metadata workspace. *Backup belum dianggap valid hanya karena proses backup berhasil; sistem harus membuktikan bahwa backup tersebut dapat di-restore.*
+
+### ADR-040 — Hybrid Deployment & Installation Lifecycle (Verifikasi Transkrip Sesi 4 — Memperluas ADR-025)
+- **Keputusan:** C — Satu *Engineering Cockpit Core* dengan 4 Deployment Profiles:
+  1. `Local` (Developer workstation — fokus Phase 1–5)
+  2. `Server` (Internal engineering server — Phase 6)
+  3. `Self-Hosted` (Private infrastructure — Phase 6)
+  4. `Cloud` (Cloud infrastructure — Phase 6)
+- **Komponen Pendukung:** `Installation Manager`, `Deployment Profiles`, `Environment Configuration`, `Update Manager`, `Migration Manager`, `Rollback Mechanism`, dan `Compatibility Checker`.
+- **Prinsip:** Perbedaan profil deployment tidak boleh mengubah business logic; Kubernetes dan distributed deployment tidak diwajibkan pada fase awal.
+
+### ADR-041 — Multi-Tenancy & Hybrid Workspace Isolation (Verifikasi Transkrip Sesi 4 — Memperluas ADR-023)
+- **Keputusan:** C — Hybrid Workspace Isolation.
+- **Komponen:** `Workspace Registry`, `Organization Context`, `Identity Management`, `Access Control`, `Workspace Isolation Boundary` (Data, Context, Permissions, Extensions, Resources), `Collaboration Layer`, dan `Resource Ownership`.
+- **Prinsip:** Dimulai sebagai *personal engineering environment* (Phase 1–5) dan berkembang menjadi *collaborative organizational platform* (Phase 6) tanpa membongkar fondasi workspace.
+
+### ADR-042 s/d ADR-048 — Tata Kelola Identitas, Audit, Pencarian, API & Data (Verifikasi & Rekonsiliasi Sesi 5)
+- **ADR-042 (Hybrid Identity Architecture — Decided C):** Mendukung identitas lokal tanpa friksi untuk developer tunggal (Phase 1–5) serta integrasi Identity Provider organisasi/multi-user pada Phase 6.
+- **ADR-043 (Granular Authorization & Permission Model — Memperluas ADR-024):** Menyatukan model otorisasi kanonikal di mana ADR-024 menetapkan *RBAC + Resource-Scoped Permissions*, sementara ADR-043 mengatur evaluasi izin kolaborasi multi-user di dalam Organization/Workspace (Phase 6).
+- **ADR-044 (Hybrid Audit Architecture):** Menjamin prinsip *Auditable* (Blueprint Bagian 5.7 & 9) dengan mencatat seluruh tindakan manajemen, perubahan konfigurasi, eksekusi action adapter, dan operasi recovery secara kronologis dan tidak dapat diubah (*append-only*).
+- **ADR-045 (Hybrid Notification & Alerting Delivery — Memperluas ADR-020):** Sementara ADR-020 memiliki kepemilikan atas *Alert Evaluation, Lifecycle & Dashboard Inbox*, ADR-045 secara khusus mengelola pengaturan pengiriman notifikasi ke kanal eksternal (desktop, email, chat/webhook) dan preferensi penerima.
+- **ADR-046 (Hybrid Search & Discovery):** Menyediakan pencarian cepat lintas entitas (Global Resource Registry, repository, service, log, event, dan dokumentasi/ADR) dengan menghormati batas isolasi workspace.
+- **ADR-047 (Hybrid API & Integration Architecture):** Menyediakan lapisan API yang konsisten bagi Cockpit Frontend, CLI, automation script, webhook, dan masa depan antarmuka MCP.
+- **ADR-048 (Data Architecture & Persistence Strategy — Dikunci Pilihan C):** Menggunakan arsitektur penyimpanan berlapis yang mendukung database lokal ringan (seperti SQLite pada profil `Local` Phase 1–5) dan database server (seperti PostgreSQL pada profil `Server/Cloud` Phase 6) dengan memisahkan penyimpanan *Current State*, *Historical Events*, *Snapshots* (ADR-019), serta *Audit & Configuration Records*.
+
+---
+
+## Domain D — Configuration Hierarchy, Background Jobs & Operational Continuity (ADR-049 to ADR-053)
+
+| ADR | Canonical Title | Decision | Blueprint Phase | Status |
+|---|---|---|---|---|
+| ADR-049 | Hierarchical Configuration Management | C — 6-Level Hierarchy (`System` → `Deployment` → `Org` → `Workspace` → `Project` → `User`) | Phase 1 (Foundation) / Phase 6 (Full) | DECIDED |
+| ADR-050 | Background Jobs & Task Scheduling Architecture | C — Hybrid Job & Workflow Architecture (Durable Queue + System/Engineering Worker Pools) | Phase 2 (Foundation) / Phase 6 (Advanced) | DECIDED |
+| ADR-051 | Observability & Operational Intelligence Architecture | C — Hybrid Observability + Correlation, Diagnostics & SLOs (Unifies ADR-019, 020, 038) | Phase 2 (Foundation) / Phase 6 (Advanced) | DECIDED (EXTENDS) |
+| ADR-052 | Incident Management & Response Architecture | C — Hybrid Incident Management (Individual Triage → Team Incident Lifecycle) | Phase 3 (Foundation) / Phase 6 (Team) | DECIDED |
+| ADR-053 | Backup, Disaster Recovery & Business Continuity | C — Hybrid Backup & DR Orchestration (Extends ADR-039 by Deployment Profile) | Phase 2 (Foundation) / Phase 6 (Advanced) | DECIDED (EXTENDS) |
+
+### ADR-049 — Hierarchical Configuration Management (Verifikasi Transkrip Sesi 6 — Memperluas ADR-034 & ADR-035)
+- **Keputusan:** C — Centralized configuration governance dengan 6 level scope:
+  `L1 System Configuration` → `L2 Deployment Configuration` → `L3 Organization Configuration` → `L4 Workspace Configuration` → `L5 Project Configuration` → `L6 User Preferences`.
+- **Komponen Inti:** `Configuration Registry`, `Configuration Resolver`, `Scope Manager`, `Validation Engine`, `Policy Enforcement`, `Secret Manager`, `Configuration History` (terhubung ke ADR-035), dan `Configuration Migration`.
+- **Prinsip Penting:** *Configuration inheritance* dan *policy enforcement* adalah dua hal berbeda. Nilai konfigurasi boleh diwariskan/di-override, tetapi mandatory security policy dari level atas tetap wajib ditegakkan dan secret tidak boleh disimpan sebagai plaintext. *(Pada Phase 1–5 Local, level L3 Organization bersifat pasif/opsional).*
+
+### ADR-050 — Background Jobs & Task Scheduling Architecture (Verifikasi Transkrip Sesi 6 — Mendukung ADR-018 & ADR-022)
+- **Keputusan:** C — Hybrid Job & Workflow Architecture.
+- **Komponen Inti:** `Job Registry`, `Job Scheduler`, `Durable Job Queue` (bukan sekadar in-memory), `Worker Manager` (`Worker Pool A: System Jobs` & `Worker Pool B: Engineering Jobs`), `Execution Manager`, `Retry Manager`, `Workflow Orchestrator`, `Job Monitor`, dan `Dead Letter Queue`.
+- **Tahapan Implementasi Resmi (5 Fase):**
+  1. *Foundation:* Job registry, durable queue, worker.
+  2. *Scheduling:* Recurring dan scheduled execution.
+  3. *Reliability:* Retry, timeout, DLQ, recovery.
+  4. *Monitoring:* Execution history, logs, progress.
+  5. *Advanced:* Workflow orchestration, dependencies, parallel execution.
+
+### ADR-051 — Observability & Operational Intelligence Architecture (Verifikasi Transkrip Sesi 6 — Memperluas ADR-019, 020, 031, 038)
+- **Keputusan:** C — Hybrid Observability & Operational Intelligence.
+- **Komponen Inti:** `Telemetry Collector`, `Logging Engine`, `Metrics Engine`, `Distributed Tracing`, `Health Monitor`, `Correlation Engine`, `Alert Manager`, `Diagnostic Engine`, `SLO Manager`, dan `Operational Dashboard`.
+- **Tahapan Implementasi Resmi (5 Fase):**
+  1. *Foundation:* Structured logging, metrics, health checks (sejalan dengan ADR-031 & ADR-038 di Phase 1–2).
+  2. *Correlation:* Distributed tracing dan correlation identifiers lintas komponen.
+  3. *Intelligence:* Alerting (menggunakan mesin ADR-020) dan incident detection.
+  4. *Diagnostics:* Root cause investigation.
+  5. *Reliability:* SLO, error budget, historical analysis (Phase 6).
+
+### ADR-052 — Incident Management & Response Architecture (Verifikasi Transkrip Sesi 6)
+- **Keputusan:** C — Hybrid Incident Management Architecture (mendukung individual engineer terlebih dahulu, lalu berkembang ke team-based response tanpa menjadi ITSM enterprise yang berat).
+- **Siklus Hidup (6 Tahap):** `1. Detection` → `2. Classification` → `3. Response Coordination` → `4. Investigation & Mitigation` → `5. Resolution` → `6. Postmortem & Learning`.
+- **Komponen Inti:** `Incident Registry`, `Incident Detector`, `Classification Engine`, `Correlation Engine`, `Assignment Manager`, `Escalation Manager`, `Collaboration Manager`, `Runbook Manager`, `Resolution Manager`, dan `Postmortem Manager`.
+- **Tahapan Implementasi Resmi (5 Fase):** `Foundation` (Registry, lifecycle, severity) → `Coordination` → `Automation` → `Response` (Runbooks) → `Intelligence` (Postmortem).
+
+### ADR-053 — Backup, Disaster Recovery & Business Continuity Architecture (Verifikasi Transkrip Sesi 6 — Memperluas ADR-039)
+- **Keputusan:** C — Hybrid Backup & Disaster Recovery Architecture.
+- **Komponen Inti:** `Backup Manager`, `Backup Scheduler`, `Backup Engine` (Full, Incremental, Snapshot), `Storage Manager` (Local, Remote, Encrypted), `Retention Manager`, `Replication Engine`, `Recovery Engine`, `DR Orchestrator`, `Integrity Validator`, dan `Recovery Monitor`.
+- **Tahapan Implementasi Resmi (5 Fase):**
+  1. *Foundation:* Backup registry, scheduling, storage (mengimplementasikan ADR-039 pada Phase 2–3).
+  2. *Protection:* Encryption, retention, integrity validation.
+  3. *Recovery:* Selective dan full restore.
+  4. *Resilience:* Replication dan recovery plans (Phase 6 Server/Cloud).
+  5. *Advanced:* DR orchestration, failover, recovery testing berkala.
+
+---
+
+# 4. Canonical Resolution Matrix (Penyelesaian Seluruh Duplikasi ADR)
+
+| Pasangan ADR | Area Irisan | Keputusan Rekonsiliasi Final (Single Ownership) |
+|---|---|---|
+| **ADR-006 + ADR-010 ↔ ADR-016** | Resource discovery & refresh | **Satu Pipeline Terpadu:** ADR-006 mendefinisikan *apa* yang dipindai (engineering signatures), ADR-010 mendefinisikan *state model & hybrid refresh*, dan ADR-016 menyatukan alur *Scanner → Candidate → Review → Registered → Monitoring*. |
+| **ADR-018 + ADR-022 ↔ ADR-050** | Background execution & workers | **Satu Infrastruktur Job Engine:** ADR-050 adalah infrastruktur *Durable Queue, Scheduler & Worker Pool* di lapisan bawah; **Worker Pool A / Monitoring** melayani ADR-018 (read-only), sedangkan **Worker Pool B / Action Orchestrator** melayani ADR-022 (mutasi terotorisasi). |
+| **ADR-019 ↔ ADR-048 ↔ ADR-051** | State, events, snapshots & telemetry storage | **Pemisahan Layer Data:** ADR-019 mengatur model data 3-kategori (*Current State, Historical Events, Snapshots*); ADR-048 mengatur database penyimpanannya; ADR-051 mengatur korelasi log/metric/trace di atasnya. |
+| **ADR-020 ↔ ADR-045 ↔ ADR-051** | Alerting & notifications | **Kepemilikan Tunggal Alert Engine di ADR-020:** ADR-020 mengelola *Alert Rules, Lifecycle, Deduplication & Dashboard Inbox*; ADR-045 khusus menangani *External Delivery Channels*; *Alert Manager* pada ADR-051 merujuk pada komponen ADR-020. |
+| **ADR-023 ↔ ADR-041** | Workspace isolation | **Satu Boundary yang Berkembang Bertahap:** ADR-023 menetapkan *Policy-Based Workspace Boundary* sejak Phase 1 (lokal); ADR-041 memperluas boundary tersebut dengan *Organization Context & Multi-User Collaboration* pada Phase 6. |
+| **ADR-024 ↔ ADR-043** | Authorization & permissions | **Satu Mesin Otorisasi:** ADR-024 menetapkan *RBAC + Resource-Scoped Permissions* (dipadukan dengan *Action Risk Classification* ADR-021); ADR-043 menjadi *Policy Evaluation Engine* untuk skenario kolaborasi tim. |
+| **ADR-025 ↔ ADR-040** | Deployment architecture | **Satu Arsitektur Deployment:** ADR-025 adalah keputusan prinsipil awal, dan ADR-040 adalah spesifikasi lengkapnya (4 profil: `Local`, `Server`, `Self-Hosted`, `Cloud` + Update/Migration/Rollback Manager). |
+| **ADR-034 + ADR-035 ↔ ADR-049** | Configuration & versioning | **Satu Sistem Konfigurasi:** ADR-049 mengatur 6 level hierarki dan resolusi scope; ADR-035 menjadi komponen *Configuration History & Rollback* di dalam ADR-049; ADR-034 menjadi aturan *Secret Manager & Redaction*. |
+| **ADR-038 ↔ ADR-051** | Self-observability vs. observability | **Pemisahan Objek Pantauan:** ADR-038 memantau kesehatan internal proses Engineering Cockpit itu sendiri (*Self-Health*), sedangkan ADR-017/031/051 memantau ekosistem engineering dan operasional platform secara menyeluruh. |
+| **ADR-039 ↔ ADR-053** | Backup & disaster recovery | **Satu Lifecycle Kontinuitas:** ADR-039 adalah fondasi backup & restore (`Foundation–Recovery` pada Phase 2–3), sedangkan ADR-053 adalah perluasan cakupan ke *Replication & DR Orchestration* (`Resilience–Advanced` pada deployment Server/Cloud Phase 6). |
+
+---
+
+## Domain E — Technical Stack & Implementation Architecture (ADR-054 to ADR-056)
+
+| ADR | Canonical Title | Decision | Blueprint Phase | Status |
+|---|---|---|---|---|
+| ADR-054 | Core Technology Stack & Runtime Architecture | C2 — Python (FastAPI + Asyncio) Backend + React TypeScript Frontend | Phase 1–6 | DECIDED |
+| ADR-055 | Application Shell & Delivery Model | C — Hybrid Web Dashboard (localhost) + Local Daemon/CLI (Desktop Shell Ready) | Phase 1–6 | DECIDED |
+| ADR-056 | Database & Persistence Engine Strategy | C — SQLite (WAL Mode) for Phase 1–5 Local + Repository Abstraction for PostgreSQL in Phase 6 | Phase 1 / Phase 6 | DECIDED |
+
+### ADR-054 — Core Technology Stack & Runtime Architecture
+- **Keputusan:** C2 — **Python (`FastAPI` + `Asyncio` + `Pydantic v2`)** untuk Cockpit Backend & Orchestrator, dipadukan dengan **React + TypeScript (`Vite` + `Tailwind CSS` + `shadcn/ui` + `TanStack Query`)** untuk Cockpit Frontend.
+- **Alasan & Konsekuensi Arsitektur:**
+  - **Backend (Python + FastAPI + Asyncio):**
+    - Ekosistem kelas satu untuk inspeksi sistem operasi & proses lokal (`psutil`), interaksi Git (`subprocess` / `dulwich` / `git` CLI read-only), manajemen sub-proses asynchronous (`asyncio.subprocess`), analisis telemetri/log, serta integrasi AI Agent & **Model Context Protocol (MCP) Python SDK**.
+    - Skema data dan kontrak API divalidasi secara ketat menggunakan `Pydantic v2` dan otomatis menghasilkan spesifikasi OpenAPI untuk Frontend.
+    - *Monitoring Worker Pool* (`ADR-018`) dan *Action Execution Dispatcher* (`ADR-022`) dijalankan melalui `asyncio` task workers yang ringan dan non-blocking.
+  - **Frontend (React + TypeScript):**
+    - Komponen UI modular yang sangat cocok untuk membangun *Two-Layer Resource Registry* (`ADR-012`), *Side Drawer + Dedicated Detail Shell* (`ADR-013` & `ADR-014`), serta visualisasi *Relationship Graph* (`ADR-015`).
+    - Komunikasi ke backend menggunakan REST API + Server-Sent Events (SSE) / WebSocket (`ADR-047`) untuk streaming status dan live logs.
+
+### ADR-055 — Application Shell & Delivery Model
+- **Keputusan:** C — **Hybrid Web Dashboard + Local Daemon/CLI** (dengan kesiapan dibungkus Desktop Shell seperti Tauri/Electron di fase berikutnya).
+- **Alur Operasional:**
+  - **Phase 1–5 (Local-First):** Cockpit dijalankan melalui perintah CLI ringan (mis. `cockpit start` / `cockpit status`) yang menyalakan local backend daemon di `localhost` dan menyajikan Web Dashboard interaktif di browser tanpa memerlukan koneksi internet atau cloud.
+  - **Fleksibilitas Masa Depan:** Karena Frontend dan Backend berkomunikasi murni melalui kontrak HTTP/SSE (`ADR-001` & `ADR-040`), UI yang sama dapat dibungkus ke dalam native desktop window (Tauri) maupun dideploy ke `Server / Self-Hosted / Cloud` pada Phase 6.
+
+### ADR-056 — Database & Persistence Engine Strategy
+- **Keputusan:** C — **SQLite (WAL Mode)** untuk Phase 1–5 Local + **Repository Pattern Abstraction (`SQLAlchemy 2.0 Async` + `Alembic`)** untuk kesiapan **PostgreSQL** di Phase 6.
+- **Arsitektur Penyimpanan (Implementasi Teknis `ADR-019` & `ADR-048`):**
+  - **SQLite dengan `PRAGMA journal_mode=WAL;` dan `PRAGMA foreign_keys=ON;`:** Mengizinkan pembacaan UI secara konkuren sementara background monitoring worker menulis *Current State*, *Historical Events*, dan *Monitoring Snapshots* tanpa *database lock contention*.
+  - **Schema Migration Terkontrol (`ADR-040`):** Menggunakan `Alembic` sejak hari pertama agar setiap pembaruan versi skema database lokal dapat dimigrasi dan di-rollback dengan aman setelah dibackup (`ADR-039`).
+  - **Rotasi File Log:** Log mentah berukuran besar dari runtime service disimpan dalam file log terotasi di direktori data lokal Cockpit, sementara indeks metadata dan error event disimpan di SQLite.
+
+---
+
+# 5. Next Milestone (Menuju Implementasi Phase 1)
+
+Dengan dikuncinya **ADR-054, ADR-055, dan ADR-056**, Engineering Cockpit kini memiliki fondasi lengkap dari visi produk (**Blueprint v0.1**), arsitektur konseptual (**ADR-001 s/d ADR-053**), hingga arsitektur teknis (**ADR-054 s/d ADR-056**).
+
+**Langkah selanjutnya yang direkomendasikan:**
+1. **Penyusunan Technical Specification / Database Schema v0.1 (`Workspace`, `Resource Registry`, `Workspace Association`, `Relationship Graph`, `Current State`, `Audit Events`)**, atau
+2. **Scaffolding Project Phase 1 (`backend/` dengan FastAPI + SQLite WAL + Alembic, dan `frontend/` dengan React + TypeScript + Vite)** untuk mulai membangun **Workspace Foundation, Global Resource Registry, dan Engineering Overview Dashboard**.
+
+---
+
+**End of Canonical ADR Register v1.3**

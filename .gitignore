@@ -1,0 +1,31 @@
+# Runtime Cockpit Data, SQLite WAL & Backups (ADR-034 / ADR-039 / ADR-056)
+.cockpit_data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Secrets & Environment Files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python Backend
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Frontend Node / Vite / TypeScript Build Artifacts
+frontend/node_modules/
+node_modules/
+frontend/dist/
+dist/
+frontend/tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+# OS / Editor
+.DS_Store
+Thumbs.db
