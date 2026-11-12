@@ -634,8 +634,16 @@ export const SystemObservabilityPanel: React.FC<{
   selectedWorkspaceId?: string | null;
   onRefresh: () => Promise<void>;
   onOpenDetail: (resourceId: string) => void;
+  onInspectLogsForResource?: (sourceHint: string, levelHint?: string) => void;
   showToast: (text: string, kind?: 'info' | 'warn' | 'error') => void;
-}> = ({ alerts, selectedWorkspaceId, onRefresh, onOpenDetail, showToast }) => {
+}> = ({
+  alerts,
+  selectedWorkspaceId,
+  onRefresh,
+  onOpenDetail,
+  onInspectLogsForResource,
+  showToast,
+}) => {
   const [subTab, setSubTab] = useState<'INBOX' | 'TELEMETRY'>('INBOX');
   const [snapshots, setSnapshots] = useState<any[]>([]);
   const [reconciling, setReconciling] = useState<boolean>(false);
@@ -812,12 +820,30 @@ export const SystemObservabilityPanel: React.FC<{
                               : ''}
                           </div>
                         </div>
-                        <button
-                          onClick={() => onOpenDetail(investigation.resource.id)}
-                          className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium shrink-0"
-                        >
-                          Open Detail →
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {onInspectLogsForResource &&
+                            (investigation.resource.resource_type === 'SERVICE' ||
+                              investigation.resource.resource_type === 'REPOSITORY') && (
+                              <button
+                                onClick={() =>
+                                  onInspectLogsForResource(
+                                    `${investigation.resource.id}|${investigation.resource.canonical_name}`,
+                                    'ERROR'
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 font-medium shrink-0"
+                                title="Inspect ERROR log tail for this resource (read-only navigation)"
+                              >
+                                Inspect Logs →
+                              </button>
+                            )}
+                          <button
+                            onClick={() => onOpenDetail(investigation.resource.id)}
+                            className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium shrink-0"
+                          >
+                            Open Detail →
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -1047,12 +1073,22 @@ export const SystemObservabilityPanel: React.FC<{
 };
 
 export const LogsAndEventsPanel: React.FC<{
+  selectedWorkspaceId?: string | null;
   logSourceHint: string | null;
+  initialLevelHint?: string | null;
   recentEvents: any[];
   initialSubTab?: 'LOGS' | 'EVENTS';
   onRefreshEvents: () => Promise<void>;
   showToast: (text: string, kind?: 'info' | 'warn' | 'error') => void;
-}> = ({ logSourceHint, recentEvents, initialSubTab = 'LOGS', onRefreshEvents, showToast }) => {
+}> = ({
+  selectedWorkspaceId = null,
+  logSourceHint,
+  initialLevelHint = null,
+  recentEvents,
+  initialSubTab = 'LOGS',
+  onRefreshEvents,
+  showToast,
+}) => {
   const [tab, setTab] = useState<'LOGS' | 'EVENTS'>(initialSubTab);
   const [sevFilter, setSevFilter] = useState<string>('ALL');
 
@@ -1101,7 +1137,12 @@ export const LogsAndEventsPanel: React.FC<{
       </div>
 
       {tab === 'LOGS' ? (
-        <LiveLogViewer initialSourceHint={logSourceHint} showToast={showToast} />
+        <LiveLogViewer
+          selectedWorkspaceId={selectedWorkspaceId}
+          initialSourceHint={logSourceHint}
+          initialLevelHint={initialLevelHint}
+          showToast={showToast}
+        />
       ) : (
         <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-2">

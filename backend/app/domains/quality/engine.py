@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.adapters.process_adapter import detect_toolchains
 from app.core.config import settings
 from app.core.security import sanitize_payload
+from app.core.workspace_scope import get_resource_workspace_map, resolve_workspace_resource_ids
 from app.db.models import HistoricalEvent, Resource, ResourceCurrentState
 from app.domains.actions.orchestrator import execute_controlled_action
 
@@ -253,20 +254,73 @@ def _save_test_history(runs: list[dict[str, Any]]) -> None:
     TEST_HISTORY_FILE.write_text(json.dumps(runs[:100], indent=2), encoding="utf-8")
 
 
-def list_test_run_history(repo_name: str | None = None, limit: int = 40) -> list[dict[str, Any]]:
-    """ADR-030: Return persisted test execution history with regression flags."""
+def _resolve_repo_resources_and_dir(
+    db: Session,
+    repo_name: str,
+    workspace_id: str | None = None,
+) -> tuple[Resource | None, Resource | None, Path]:
+    """
+    Phase C0.A / C1: Resolve Repository/TestConfig resources and physical directory
+    from DB identity first, enforcing active workspace scope when provided.
+    """
+    repo_res = (
+        db.query(Resource)
+        .filter(Resource.resource_type == "REPOSITORY", Resource.canonical_name == repo_name)
+        .first()
+    )
+    test_res = (
+        db.query(Resource)
+        .filter(Resource.resource_type == "TEST_CONFIG", Resource.canonical_name == f"{repo_name}-tests")
+        .first()
+    )
+    if workspace_id is not None:
+        ws_rids = resolve_workspace_resource_ids(db, workspace_id)
+        in_ws = (repo_res is not None and repo_res.id in ws_rids) or (
+            test_res is not None and test_res.id in ws_rids
+        )
+        if not in_ws:
+            raise ValueError(f"Repository '{repo_name}' is not associated with the active workspace")
+
+    if repo_res and repo_res.physical_path:
+        repo_dir = Path(repo_res.physical_path)
+    elif test_res and test_res.physical_path:
+        repo_dir = Path(test_res.physical_path)
+    elif workspace_id is None:
+        repo_dir = WORKSPACE_ROOT / repo_name
+    else:
+        raise ValueError(f"Repository '{repo_name}' has no registered physical_path")
+    return repo_res, test_res, repo_dir
+
+
+def list_test_run_history(
+    repo_name: str | None = None,
+    limit: int = 40,
+    workspace_id: str | None = None,
+    db: Session | None = None,
+) -> list[dict[str, Any]]:
+    """ADR-030 & Phase C1: Return persisted test execution history optionally scoped by workspace."""
     runs = _load_test_history()
+    if workspace_id is not None:
+        ws_rids = resolve_workspace_resource_ids(db, workspace_id) if db is not None else set()
+        runs = [
+            r
+            for r in runs
+            if r.get("workspace_id") == workspace_id
+            or (r.get("workspace_id") is None and bool(ws_rids) and r.get("resource_id") in ws_rids)
+        ]
     if repo_name:
         runs = [r for r in runs if r.get("repo_name") == repo_name]
     return runs[:limit]
 
 
-def get_test_runner_registry(db: Session) -> list[dict[str, Any]]:
+def get_test_runner_registry(db: Session, workspace_id: str | None = None) -> list[dict[str, Any]]:
     """
-    ADR-030: Load the 13-repository test & build registry from local-sandbox/scripts/test-runner-registry.cjs,
-    verify test config files on disk, and enrich with latest test execution & regression telemetry.
+    ADR-030 & Phase C1: Load canonical test/build runners, resolve physical paths from
+    registered resources (avoiding hardcoded WORKSPACE_ROOT), and filter by workspace_id when set.
     """
-    history = _load_test_history()
+    ws_rids = resolve_workspace_resource_ids(db, workspace_id) if workspace_id is not None else None
+    ws_map = get_resource_workspace_map(db)
+    history = list_test_run_history(limit=100, workspace_id=workspace_id, db=db)
     latest_by_repo: dict[str, dict[str, Any]] = {}
     for run in history:
         rn = run.get("repo_name")
@@ -286,7 +340,26 @@ def get_test_runner_registry(db: Session) -> list[dict[str, Any]]:
 
     enriched: list[dict[str, Any]] = []
     for repo_key, spec in CANONICAL_TEST_REGISTRY.items():
-        repo_dir = WORKSPACE_ROOT / repo_key
+        repo_res = repo_res_map.get(repo_key)
+        test_res = test_cfg_map.get(repo_key)
+
+        if workspace_id is not None:
+            in_ws = (repo_res is not None and repo_res.id in (ws_rids or set())) or (
+                test_res is not None and test_res.id in (ws_rids or set())
+            )
+            if not in_ws:
+                continue
+
+        if repo_res and repo_res.physical_path:
+            repo_dir = Path(repo_res.physical_path)
+            path_source = "RESOURCE_PHYSICAL_PATH"
+        elif test_res and test_res.physical_path:
+            repo_dir = Path(test_res.physical_path)
+            path_source = "TEST_CONFIG_PHYSICAL_PATH"
+        else:
+            repo_dir = WORKSPACE_ROOT / repo_key
+            path_source = "CANONICAL_FALLBACK"
+
         config_path = repo_dir / spec["configFile"]
         tests_dir = repo_dir / "tests"
         available_test_files: list[str] = []
@@ -303,15 +376,22 @@ def get_test_runner_registry(db: Session) -> list[dict[str, Any]]:
                 except ValueError:
                     pass
 
-        repo_res = repo_res_map.get(repo_key)
-        test_res = test_cfg_map.get(repo_key)
         last_run = latest_by_repo.get(repo_key)
+        owner_ws_ids = (
+            ws_map.get(repo_res.id, [])
+            if repo_res
+            else (ws_map.get(test_res.id, []) if test_res else [])
+        )
 
         enriched.append(
             {
                 "repo_name": repo_key,
                 "repository_resource_id": repo_res.id if repo_res else None,
                 "test_config_resource_id": test_res.id if test_res else None,
+                "registry_status": repo_res.registry_status if repo_res else "UNREGISTERED",
+                "workspace_ids": owner_ws_ids,
+                "physical_path": str(repo_dir),
+                "path_source": path_source,
                 "domain": spec["domain"],
                 "tech_stack": spec["techStack"],
                 "test_framework": spec["testFramework"],
@@ -394,6 +474,7 @@ def execute_repository_tests(
     repo_name: str,
     test_filter: str | None = None,
     test_file: str | None = None,
+    workspace_id: str | None = None,
 ) -> dict[str, Any]:
     """
     ADR-030, ADR-034 & ADR-049:
@@ -405,7 +486,9 @@ def execute_repository_tests(
         raise ValueError(f"Repository '{repo_name}' is not in the canonical test runner registry")
 
     spec = CANONICAL_TEST_REGISTRY[repo_name]
-    repo_dir = WORKSPACE_ROOT / repo_name
+    repo_res, test_res, repo_dir = _resolve_repo_resources_and_dir(
+        db, repo_name, workspace_id=workspace_id
+    )
     if not repo_dir.is_dir():
         raise ValueError(f"Repository directory not found on disk: {repo_dir}")
 
@@ -418,8 +501,6 @@ def execute_repository_tests(
     node_bin = toolchains["node"]["binary"] or "node"
 
     # Resolve resource IDs
-    repo_res = db.query(Resource).filter(Resource.canonical_name == repo_name).first()
-    test_res = db.query(Resource).filter(Resource.canonical_name == f"{repo_name}-tests").first()
     target_res_id = (test_res.id if test_res else None) or (repo_res.id if repo_res else None)
 
     # Build command & safe environment
@@ -475,6 +556,7 @@ def execute_repository_tests(
     gate = execute_controlled_action(
         db=db,
         action_name="test.run",
+        workspace_id=workspace_id,
         resource_id=target_res_id,
         params={
             "repo_name": repo_name,
@@ -482,6 +564,7 @@ def execute_repository_tests(
             "test_filter": test_filter,
             "test_file": test_file,
         },
+        record_historical_event=False,
     )
 
     t0 = time.perf_counter()
@@ -534,6 +617,7 @@ def execute_repository_tests(
 
     run_record = {
         "run_id": str(uuid.uuid4()),
+        "workspace_id": workspace_id,
         "repo_name": repo_name,
         "resource_id": target_res_id,
         "framework": spec["testFramework"],
@@ -578,6 +662,7 @@ def execute_repository_tests(
     db.add(
         HistoricalEvent(
             resource_id=target_res_id,
+            workspace_id=workspace_id,
             event_type="TEST_SUITE_EXECUTED",
             severity="INFO" if status == "PASSED" else "WARNING",
             summary=(
@@ -600,11 +685,18 @@ def execute_repository_tests(
     return run_record
 
 
-def run_sql_portability_linter(db: Session, repo_name: str | None = None) -> dict[str, Any]:
+def run_sql_portability_linter(
+    db: Session,
+    repo_name: str | None = None,
+    workspace_id: str | None = None,
+) -> dict[str, Any]:
     """
-    ADR-030: Execute `local-sandbox/scripts/check-sql-portability.cjs` across all 8 Laravel
-    backends or a single backend repository and parse its structured violation report.
+    ADR-030 & Phase C1: Execute `local-sandbox/scripts/check-sql-portability.cjs`
+    and validate workspace scope when repo_name + workspace_id are supplied.
     """
+    if workspace_id is not None and repo_name and repo_name != "ALL":
+        _resolve_repo_resources_and_dir(db, repo_name, workspace_id=workspace_id)
+
     toolchains = detect_toolchains()
     node_bin = toolchains["node"]["binary"] or "node"
     cmd = [node_bin, str(SQL_LINTER_SCRIPT)]

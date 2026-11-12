@@ -15,10 +15,14 @@ import { apiGet } from '../lib/api';
 
 interface LogSourceItem {
   source_id: string;
-  resource_id?: string;
+  resource_id?: string | null;
   name: string;
-  category: 'MANAGED_PROCESS' | 'APPLICATION_LOG' | string;
+  category: 'MANAGED_PROCESS' | 'APPLICATION_LOG' | 'UNBOUND' | string;
+  source_type?: string;
+  ownership_status?: 'BOUND' | 'AMBIGUOUS_UNBOUND' | string;
+  workspace_ids?: string[];
   file_path: string;
+  log_path?: string;
   size_kb: number;
   updated_at: string;
 }
@@ -42,17 +46,21 @@ interface LogTailResponse {
 }
 
 interface LiveLogViewerProps {
+  selectedWorkspaceId?: string | null;
   initialSourceHint?: string | null;
+  initialLevelHint?: string | null;
   showToast: (text: string, kind?: 'info' | 'warn' | 'error') => void;
 }
 
 export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
+  selectedWorkspaceId = null,
   initialSourceHint,
+  initialLevelHint,
   showToast,
 }) => {
   const [sources, setSources] = useState<LogSourceItem[]>([]);
   const [selectedSourceId, setSelectedSourceId] = useState<string>('');
-  const [levelFilter, setLevelFilter] = useState<string>('ALL');
+  const [levelFilter, setLevelFilter] = useState<string>(initialLevelHint || 'ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [maxLines, setMaxLines] = useState<number>(150);
   const [tailData, setTailData] = useState<LogTailResponse | null>(null);
@@ -60,9 +68,18 @@ export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
   const [liveStreamEnabled, setLiveStreamEnabled] = useState<boolean>(true);
   const logContainerRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    if (initialLevelHint) {
+      setLevelFilter(initialLevelHint);
+    }
+  }, [initialLevelHint]);
+
   const loadSources = useCallback(async () => {
     try {
-      const list = await apiGet<LogSourceItem[]>('/logs/sources');
+      const wsQuery = selectedWorkspaceId
+        ? `?workspace_id=${encodeURIComponent(selectedWorkspaceId)}`
+        : '';
+      const list = await apiGet<LogSourceItem[]>(`/logs/sources${wsQuery}`);
       setSources(list || []);
       if (list && list.length > 0) {
         if (initialSourceHint) {
@@ -73,6 +90,7 @@ export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
           for (const hint of hints) {
             const matched = list.find(
               (s) =>
+                (s.resource_id || '').toLowerCase() === hint ||
                 s.source_id.toLowerCase().includes(hint) ||
                 (s.name || '').toLowerCase().includes(hint) ||
                 (s.file_path || '').toLowerCase().includes(hint)
@@ -83,12 +101,17 @@ export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
             }
           }
         }
-        setSelectedSourceId((prev) => prev || list[0].source_id);
+        setSelectedSourceId((prev) =>
+          prev && list.some((s) => s.source_id === prev) ? prev : list[0].source_id
+        );
+      } else {
+        setSelectedSourceId('');
+        setTailData(null);
       }
     } catch (err: any) {
       showToast(`Failed to discover log sources: ${err.message}`, 'error');
     }
-  }, [initialSourceHint, showToast]);
+  }, [selectedWorkspaceId, initialSourceHint, showToast]);
 
   useEffect(() => {
     loadSources();
@@ -102,6 +125,9 @@ export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
         source_id: selectedSourceId,
         max_lines: String(maxLines),
       });
+      if (selectedWorkspaceId) {
+        params.set('workspace_id', selectedWorkspaceId);
+      }
       if (levelFilter && levelFilter !== 'ALL') {
         params.set('level_filter', levelFilter);
       }
@@ -115,7 +141,7 @@ export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [selectedSourceId, maxLines, levelFilter, searchQuery, showToast]);
+  }, [selectedSourceId, selectedWorkspaceId, maxLines, levelFilter, searchQuery, showToast]);
 
   useEffect(() => {
     fetchLogTail();
@@ -128,6 +154,9 @@ export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
       source_id: selectedSourceId,
       max_lines: String(maxLines),
     });
+    if (selectedWorkspaceId) {
+      params.set('workspace_id', selectedWorkspaceId);
+    }
     if (levelFilter && levelFilter !== 'ALL') {
       params.set('level_filter', levelFilter);
     }
@@ -145,7 +174,7 @@ export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
     return () => {
       es.close();
     };
-  }, [liveStreamEnabled, selectedSourceId, maxLines, levelFilter, searchQuery]);
+  }, [liveStreamEnabled, selectedSourceId, selectedWorkspaceId, maxLines, levelFilter, searchQuery]);
 
   const entries = tailData?.entries || [];
 
@@ -220,6 +249,7 @@ export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
           {sources.map((src) => {
             const active = src.source_id === selectedSourceId;
             const isManaged = src.category === 'MANAGED_PROCESS';
+            const isUnbound = src.ownership_status === 'AMBIGUOUS_UNBOUND';
             return (
               <button
                 key={src.source_id}
@@ -236,12 +266,14 @@ export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
                   </span>
                   <span
                     className={`px-1.5 py-0.5 text-[9px] font-mono rounded shrink-0 ${
-                      isManaged
+                      isUnbound
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : isManaged
                         ? 'bg-cyan-500/20 text-cyan-300'
                         : 'bg-purple-500/20 text-purple-300'
                     }`}
                   >
-                    {isManaged ? 'MANAGED' : 'APP LOG'}
+                    {isUnbound ? 'UNBOUND' : isManaged ? 'MANAGED' : 'APP LOG'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1 font-mono">

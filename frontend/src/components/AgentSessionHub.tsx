@@ -126,13 +126,12 @@ export const AgentSessionHub: React.FC<AgentSessionHubProps> = ({
       if (resList && resList.length > 0) {
         setSelectedResIds((prev) => {
           if (prev.length > 0) return prev;
-          return resList
-            .filter((r) =>
-              ['backend-wms-daily', 'web-daily', 'local-sandbox-gateway (:8090)'].includes(
-                r.canonical_name
-              )
-            )
-            .map((r) => r.id);
+          const preferred = resList.filter(
+            (r) =>
+              r.registry_status === 'REGISTERED' &&
+              (r.resource_type === 'REPOSITORY' || r.resource_type === 'SERVICE')
+          );
+          return (preferred.length > 0 ? preferred : resList).slice(0, 3).map((r) => r.id);
         });
       }
     } catch (err: any) {

@@ -241,9 +241,10 @@ export const DatabaseSchemaPanel: React.FC<{
 export const ServiceRuntimePanels: React.FC<{
   detailData: any;
   activeTab: string;
+  selectedWorkspaceId?: string | null;
   onExecuteActionItem: (action: AllowedActionItem) => Promise<void>;
   showToast: (text: string, kind?: 'info' | 'warn' | 'error') => void;
-}> = ({ detailData, activeTab, onExecuteActionItem, showToast }) => {
+}> = ({ detailData, activeTab, selectedWorkspaceId = null, onExecuteActionItem, showToast }) => {
   const res = detailData.shared_shell;
   const ownership: ProcessOwnershipInfo | undefined = detailData.process_ownership;
   const allowedActions: AllowedActionItem[] = detailData.allowed_actions || [];
@@ -283,6 +284,7 @@ export const ServiceRuntimePanels: React.FC<{
           </span>
         </div>
         <LiveLogViewer
+          selectedWorkspaceId={selectedWorkspaceId}
           initialSourceHint={detailData.specialized?.log_hint || res.canonical_name}
           showToast={showToast}
         />

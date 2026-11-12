@@ -6,12 +6,14 @@ interface ImpactGraphPanelProps {
   nodes: any[];
   edges: any[];
   onOpenDetail: (resourceId: string) => void;
+  onOpenQuality?: (repoName: string) => void;
 }
 
 export const ImpactGraphPanel: React.FC<ImpactGraphPanelProps> = ({
   nodes,
   edges,
   onOpenDetail,
+  onOpenQuality,
 }) => {
   const [selectedNodeId, setSelectedNodeId] = useState<string>('');
   const [relFilter, setRelFilter] = useState<string>('ALL');
@@ -184,6 +186,15 @@ export const ImpactGraphPanel: React.FC<ImpactGraphPanelProps> = ({
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {onOpenQuality && node.resource_type === 'REPOSITORY' && (
+                            <button
+                              onClick={() => onOpenQuality(node.canonical_name)}
+                              className="px-1.5 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-[10px] font-medium"
+                              title="Inspect in Quality & Testing Center (read-only navigation)"
+                            >
+                              Quality →
+                            </button>
+                          )}
                           {node.is_dirty && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">
                               Dirty Git

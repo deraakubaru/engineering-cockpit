@@ -3,6 +3,7 @@ Centralized Live Log Collector & Secret Sanitizer.
 Aligned with ADR-031 (Centralized Application Log & Event Stream)
 and ADR-034 (Zero-Credential Exposure & Automatic Secret Redaction).
 """
+import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.security import sanitize_payload
+from app.core.workspace_scope import get_resource_workspace_map, resolve_workspace_resource_ids
 from app.db.models import Resource
 
 SECRET_INLINE_RE = re.compile(
@@ -50,26 +52,93 @@ def classify_line_severity(line: str) -> str:
     return "INFO"
 
 
-def discover_log_sources(db: Session) -> list[dict[str, Any]]:
+def _build_managed_log_ownership(db: Session) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
     """
-    ADR-031: Discover all available log streams:
-    1. Cockpit-managed process logs in .cockpit_data/logs/*.log
-    2. Laravel application logs (storage/logs/laravel.log) in registered repositories
+    Phase C0.E / C1: Build deterministic mapping from log file paths and spawn slugs
+    to Resource IDs using managed_processes.json and registered SERVICE/DATABASE resources.
+    """
+    path_to_rids: dict[str, set[str]] = {}
+    slug_to_rids: dict[str, set[str]] = {}
+
+    manifest_path = settings.data_dir / "managed_processes.json"
+    if manifest_path.is_file():
+        try:
+            raw_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(raw_manifest, dict):
+                for entry in raw_manifest.values():
+                    if not isinstance(entry, dict):
+                        continue
+                    rid = entry.get("resource_id")
+                    lf = entry.get("log_file")
+                    if rid and lf:
+                        norm = str(Path(lf).resolve())
+                        path_to_rids.setdefault(norm, set()).add(str(rid))
+        except Exception:
+            pass
+
+    svcs = db.query(Resource).filter(Resource.resource_type.in_(("SERVICE", "DATABASE"))).all()
+    for res in svcs:
+        meta = res.metadata_json or {}
+        slug_to_rids.setdefault(res.canonical_name, set()).add(res.id)
+        if meta.get("log_slug"):
+            slug_to_rids.setdefault(str(meta["log_slug"]), set()).add(res.id)
+        if res.canonical_name.startswith("local-sandbox-gateway"):
+            slug_to_rids.setdefault("local-sandbox-gateway", set()).add(res.id)
+        if res.canonical_name.startswith("redis-sandbox"):
+            slug_to_rids.setdefault("laragon-redis-6379", set()).add(res.id)
+        if res.resource_type == "DATABASE" and "mysql" in f"{meta.get('engine', '')} {res.canonical_name}".lower():
+            slug_to_rids.setdefault("laragon-mysql-3306", set()).add(res.id)
+
+    return path_to_rids, slug_to_rids
+
+
+def discover_log_sources(db: Session, workspace_id: str | None = None) -> list[dict[str, Any]]:
+    """
+    ADR-031 & Phase C0.E: Discover log streams with deterministic resource ownership
+    and optional WorkspaceResource boundary filtering.
+    Ambiguous/unmapped log files are marked AMBIGUOUS_UNBOUND and excluded from workspace scopes.
     """
     sources: list[dict[str, Any]] = []
     seen_paths: set[str] = set()
+    ws_rids = resolve_workspace_resource_ids(db, workspace_id) if workspace_id else None
+    ws_map = get_resource_workspace_map(db)
+    path_to_rids, slug_to_rids = _build_managed_log_ownership(db)
 
-    # 1. Cockpit managed service logs
+    # 1. Cockpit managed service logs (.cockpit_data/logs/*.log)
     logs_dir = get_logs_dir()
     for lf in sorted(logs_dir.glob("*.log")):
         norm = str(lf.resolve())
         seen_paths.add(norm)
         st = lf.stat()
+
+        cand_ids = set(path_to_rids.get(norm, set())) | set(slug_to_rids.get(lf.stem, set()))
+        if len(cand_ids) == 1:
+            owner_rid: str | None = next(iter(cand_ids))
+            ownership_status = "BOUND"
+            source_type = "MANAGED_PROCESS"
+            source_ws_ids = ws_map.get(owner_rid, [])
+            source_id = f"managed:{lf.stem}"
+        else:
+            owner_rid = None
+            ownership_status = "AMBIGUOUS_UNBOUND"
+            source_type = "UNBOUND"
+            source_ws_ids = []
+            source_id = f"unbound:{lf.stem}"
+
+        if workspace_id is not None:
+            if ownership_status != "BOUND" or not owner_rid or owner_rid not in (ws_rids or set()):
+                continue
+
         sources.append(
             {
-                "source_id": f"managed:{lf.stem}",
-                "name": f"{lf.stem} (Cockpit Managed stdout/stderr)",
-                "category": "MANAGED_PROCESS",
+                "source_id": source_id,
+                "resource_id": owner_rid,
+                "name": f"{lf.stem} ({'Cockpit Managed stdout/stderr' if ownership_status == 'BOUND' else 'Unbound Log'})",
+                "category": "MANAGED_PROCESS" if ownership_status == "BOUND" else "UNBOUND",
+                "source_type": source_type,
+                "ownership_status": ownership_status,
+                "workspace_ids": source_ws_ids,
+                "log_path": str(lf),
                 "file_path": str(lf),
                 "size_kb": round(st.st_size / 1024, 2),
                 "updated_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
@@ -77,8 +146,13 @@ def discover_log_sources(db: Session) -> list[dict[str, Any]]:
         )
 
     # 2. Repository application logs (e.g. storage/logs/laravel.log)
-    repos = db.query(Resource).filter(Resource.resource_type == "REPOSITORY").all()
-    for r in repos:
+    repo_q = db.query(Resource).filter(Resource.resource_type == "REPOSITORY")
+    if workspace_id is not None:
+        if not ws_rids:
+            return sources
+        repo_q = repo_q.filter(Resource.id.in_(ws_rids))
+
+    for r in repo_q.all():
         if not r.physical_path:
             continue
         rp = Path(r.physical_path)
@@ -99,6 +173,10 @@ def discover_log_sources(db: Session) -> list[dict[str, Any]]:
                         "resource_id": r.id,
                         "name": f"{r.canonical_name} → {cand.relative_to(rp).as_posix()}",
                         "category": "APPLICATION_LOG",
+                        "source_type": "APPLICATION_LOG",
+                        "ownership_status": "BOUND",
+                        "workspace_ids": ws_map.get(r.id, []),
+                        "log_path": str(cand),
                         "file_path": str(cand),
                         "size_kb": round(st.st_size / 1024, 2),
                         "updated_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
@@ -108,8 +186,12 @@ def discover_log_sources(db: Session) -> list[dict[str, Any]]:
     return sources
 
 
-def resolve_log_source_path(db: Session, source_id: str) -> dict[str, Any] | None:
-    for src in discover_log_sources(db):
+def resolve_log_source_path(
+    db: Session,
+    source_id: str,
+    workspace_id: str | None = None,
+) -> dict[str, Any] | None:
+    for src in discover_log_sources(db, workspace_id=workspace_id):
         if src["source_id"] == source_id:
             return src
     return None
@@ -122,12 +204,14 @@ def tail_log_source(
     level_filter: str = "ALL",
     search_query: str | None = None,
     max_tail_bytes: int = 65536,
+    workspace_id: str | None = None,
 ) -> dict[str, Any]:
     """
     ADR-031 & ADR-034: Read a bounded tail from the end of a log file without loading
     large files into RAM, classify severities, filter by level/search, and redact secrets.
+    Enforces optional workspace boundary via resolve_log_source_path(workspace_id).
     """
-    src = resolve_log_source_path(db, source_id)
+    src = resolve_log_source_path(db, source_id, workspace_id=workspace_id)
     if not src:
         return {"found": False, "error": f"Log source '{source_id}' not found"}
 

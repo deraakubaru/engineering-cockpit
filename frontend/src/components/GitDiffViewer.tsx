@@ -4,14 +4,18 @@ import { apiGet } from '../lib/api';
 
 interface GitDiffViewerProps {
   resourceId: string;
+  repoName?: string;
   branches: { name: string; last_activity: string; is_current: boolean }[];
   currentBranch: string;
+  onOpenQuality?: (repoName: string) => void;
 }
 
 export const GitDiffViewer: React.FC<GitDiffViewerProps> = ({
   resourceId,
+  repoName,
   branches,
   currentBranch,
+  onOpenQuality,
 }) => {
   const [mode, setMode] = useState<'working_tree' | 'staged' | 'branch_compare'>('working_tree');
   const [baseRef, setBaseRef] = useState<string>(currentBranch || 'main');
@@ -113,6 +117,16 @@ export const GitDiffViewer: React.FC<GitDiffViewerProps> = ({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-400' : ''}`} />
           </button>
+
+          {onOpenQuality && repoName && (
+            <button
+              onClick={() => onOpenQuality(repoName)}
+              className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-medium transition"
+              title="Open in Quality & Testing Center (read-only navigation)"
+            >
+              Open in Quality Center →
+            </button>
+          )}
         </div>
       </div>
 

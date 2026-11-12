@@ -158,6 +158,8 @@ export default function App() {
   const [globalSearchText, setGlobalSearchText] = useState<string>('');
   const [globalSearchResults, setGlobalSearchResults] = useState<any | null>(null);
   const [logSourceHint, setLogSourceHint] = useState<string | null>(null);
+  const [logLevelHint, setLogLevelHint] = useState<string | null>(null);
+  const [qualityRepoHint, setQualityRepoHint] = useState<string | null>(null);
   const [logsSubTab, setLogsSubTab] = useState<'LOGS' | 'EVENTS'>('LOGS');
   const [confirmRequest, setConfirmRequest] = useState<RiskConfirmRequest | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -1269,6 +1271,10 @@ export default function App() {
                   nodes={graphData.nodes}
                   edges={graphData.edges}
                   onOpenDetail={handleOpenDetail}
+                  onOpenQuality={(repoName) => {
+                    setQualityRepoHint(repoName);
+                    setActiveDomain('QUALITY');
+                  }}
                 />
               ) : (
                 <>
@@ -1694,8 +1700,13 @@ export default function App() {
               {activeDetailTab === 'Diff & Compare' && detailData.specialized?.git && (
                 <GitDiffViewer
                   resourceId={detailData.shared_shell.id}
+                  repoName={detailData.shared_shell.canonical_name}
                   branches={detailData.specialized.git.branches || []}
                   currentBranch={detailData.specialized.git.branch || 'main'}
+                  onOpenQuality={(repoName) => {
+                    setQualityRepoHint(repoName);
+                    setActiveDomain('QUALITY');
+                  }}
                 />
               )}
 
@@ -1763,6 +1774,7 @@ export default function App() {
                   <ServiceRuntimePanels
                     detailData={detailData}
                     activeTab={activeDetailTab === 'Health' ? 'Health & Triage' : activeDetailTab}
+                    selectedWorkspaceId={selectedWorkspaceId}
                     onExecuteActionItem={handleExecuteActionItem}
                     showToast={showToast}
                   />
@@ -1863,6 +1875,7 @@ export default function App() {
               onSelectResource={handleOpenDetail}
               onOpenLogsForResource={(canonicalName) => {
                 setLogSourceHint(canonicalName);
+                setLogLevelHint(null);
                 setLogsSubTab('LOGS');
                 setActiveDomain('LOGS');
               }}
@@ -1877,6 +1890,12 @@ export default function App() {
               selectedWorkspaceId={selectedWorkspaceId}
               onRefresh={loadDomainData}
               onOpenDetail={handleOpenDetail}
+              onInspectLogsForResource={(sourceHint, levelHint) => {
+                setLogSourceHint(sourceHint);
+                setLogLevelHint(levelHint || 'ERROR');
+                setLogsSubTab('LOGS');
+                setActiveDomain('LOGS');
+              }}
               showToast={showToast}
             />
           )}
@@ -1884,7 +1903,9 @@ export default function App() {
           {/* 3C. LOGS & ENGINEERING EVENTS (ADR-031, ADR-034, ADR-047) */}
           {activeDomain === 'LOGS' && (
             <LogsAndEventsPanel
+              selectedWorkspaceId={selectedWorkspaceId}
               logSourceHint={logSourceHint}
+              initialLevelHint={logLevelHint}
               recentEvents={overview?.recent_events || []}
               initialSubTab={logsSubTab}
               onRefreshEvents={loadContextAndOverview}
@@ -1895,6 +1916,8 @@ export default function App() {
           {/* 4A. PHASE 4: QUALITY, TESTING & VALIDATION CENTER (ADR-030, ADR-036, ADR-037, ADR-049) */}
           {activeDomain === 'QUALITY' && (
             <QualityTestingCenter
+              selectedWorkspaceId={selectedWorkspaceId}
+              initialRepoHint={qualityRepoHint}
               onSelectResource={handleOpenDetail}
               showToast={showToast}
             />

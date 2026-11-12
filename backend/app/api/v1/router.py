@@ -18,6 +18,7 @@ from app.adapters.host_adapter import inspect_host_resources, inspect_listening_
 from app.adapters.process_adapter import detect_toolchains
 from app.core.config import settings
 from app.core.self_health import get_cockpit_self_health
+from app.core.workspace_scope import resolve_workspace_resource_ids
 from app.db.models import (
     Alert,
     AuditLog,
@@ -93,6 +94,7 @@ class WorkspaceCreateRequest(BaseModel):
     description: str = ""
     root_paths: list[str] = Field(default_factory=list)
     auto_register: bool = False
+    link_discovered: bool = False
 
 
 class WorkspaceUpdateRequest(BaseModel):
@@ -368,11 +370,8 @@ def get_engineering_overview(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 
 def _workspace_resource_ids(db: Session, workspace_id: str | None) -> set[str]:
-    """Return resource IDs linked to a workspace via PRIMARY or SHARED association."""
-    if not workspace_id:
-        return set()
-    rows = db.query(WorkspaceResource.resource_id).filter(WorkspaceResource.workspace_id == workspace_id).all()
-    return {r[0] for r in rows}
+    """Return resource IDs linked to a workspace via central workspace_scope authority."""
+    return resolve_workspace_resource_ids(db, workspace_id)
 
 
 def _serialize_workspace_row(db: Session, w: Workspace) -> dict[str, Any]:
@@ -438,9 +437,23 @@ def create_workspace(req: WorkspaceCreateRequest, db: Session = Depends(get_db))
         db=db,
         action_name="workspace.create",
         workspace_id=ws.id,
-        params={"slug": ws.slug, "root_paths": ws.root_paths, "auto_register": req.auto_register},
+        params={
+            "slug": ws.slug,
+            "root_paths": ws.root_paths,
+            "auto_register": req.auto_register,
+            "link_discovered": req.link_discovered,
+        },
     )
-    scan_result = scan_workspace_roots(db, ws, auto_register=req.auto_register) if ws.root_paths else None
+    scan_result = (
+        scan_workspace_roots(
+            db,
+            ws,
+            auto_register=req.auto_register,
+            link_new_resources=req.link_discovered,
+        )
+        if ws.root_paths
+        else None
+    )
     return {"workspace": _serialize_workspace_row(db, ws), "scan_result": scan_result}
 
 
@@ -622,9 +635,10 @@ def remove_workspace_resource(
 def trigger_workspace_scan(
     workspace_id: str,
     auto_register: bool = Query(default=False),
+    link_discovered: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """ADR-006, ADR-010 & ADR-016: Trigger manual rescan & lightweight change detection."""
+    """ADR-006, ADR-010 & C0.A: Trigger manual rescan without silently changing workspace memberships."""
     ws = db.query(Workspace).filter(Workspace.id == workspace_id).first()
     if not ws:
         raise HTTPException(status_code=404, detail="Workspace not found")
@@ -634,9 +648,18 @@ def trigger_workspace_scan(
         db=db,
         action_name="workspace.scan",
         workspace_id=ws.id,
-        params={"root_paths": ws.root_paths, "auto_register": auto_register},
+        params={
+            "root_paths": ws.root_paths,
+            "auto_register": auto_register,
+            "link_discovered": link_discovered,
+        },
     )
-    return scan_workspace_roots(db, ws, auto_register=auto_register)
+    return scan_workspace_roots(
+        db,
+        ws,
+        auto_register=auto_register,
+        link_new_resources=link_discovered,
+    )
 
 
 @router.get("/registry/summary")
@@ -2172,9 +2195,12 @@ def rollback_resource_config_revision_endpoint(
 
 
 @router.get("/logs/sources")
-def list_log_sources_endpoint(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
-    """ADR-031: Discover all managed service logs and repository application logs."""
-    return discover_log_sources(db)
+def list_log_sources_endpoint(
+    workspace_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """ADR-031 & Phase C0.E: Discover bounded log streams filtered cleanly by workspace_id when supplied."""
+    return discover_log_sources(db, workspace_id=workspace_id)
 
 
 @router.get("/logs/tail")
@@ -2183,6 +2209,7 @@ def get_log_tail_endpoint(
     max_lines: int = Query(default=150, ge=10, le=1000),
     level_filter: str | None = Query(default=None),
     search_query: str | None = Query(default=None),
+    workspace_id: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """ADR-031 & ADR-034: Bounded log tailing with severity classification and secret redaction."""
@@ -2192,6 +2219,7 @@ def get_log_tail_endpoint(
         max_lines=max_lines,
         level_filter=level_filter,
         search_query=search_query,
+        workspace_id=workspace_id,
     )
 
 
@@ -2200,6 +2228,7 @@ async def stream_realtime_logs(
     source_id: str = Query(...),
     max_lines: int = Query(default=80, ge=10, le=300),
     level_filter: str | None = Query(default=None),
+    workspace_id: str | None = Query(default=None),
 ) -> StreamingResponse:
     """
     ADR-031 & ADR-047: Server-Sent Events (SSE) real-time log stream for a selected log source.
@@ -2217,6 +2246,7 @@ async def stream_realtime_logs(
                         source_id=source_id,
                         max_lines=max_lines,
                         level_filter=level_filter,
+                        workspace_id=workspace_id,
                     )
                 source_meta = tail.get("source") or {}
                 cur_mtime = source_meta.get("updated_at")
@@ -2249,18 +2279,22 @@ async def stream_realtime_logs(
 
 
 @router.get("/quality/registry")
-def get_quality_test_registry_endpoint(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def get_quality_test_registry_endpoint(
+    workspace_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
     """
-    ADR-030: Return the 13-repository test & build runner registry integrated from
-    local-sandbox/scripts/test-runner-registry.cjs with live disk verification and latest run status.
+    ADR-030 & Phase C1: Return test & build runner registry resolved from registered
+    resource paths and scoped by workspace_id when provided.
     """
-    return get_test_runner_registry(db)
+    return get_test_runner_registry(db, workspace_id=workspace_id)
 
 
 @router.post("/quality/test/{repo_name}/run")
 def run_repository_tests_endpoint(
     repo_name: str,
     req: TestRunRequest = TestRunRequest(),
+    workspace_id: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """
@@ -2273,6 +2307,7 @@ def run_repository_tests_endpoint(
             repo_name=repo_name,
             test_filter=req.test_filter,
             test_file=req.test_file,
+            workspace_id=workspace_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -2282,26 +2317,39 @@ def run_repository_tests_endpoint(
 def get_test_history_endpoint(
     repo_name: str | None = Query(default=None),
     limit: int = Query(default=40, ge=1, le=100),
+    workspace_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    """ADR-030: List historical test runs and regression tracking status."""
-    return list_test_run_history(repo_name=repo_name, limit=limit)
+    """ADR-030 & Phase C1: List historical test runs filtered optionally by workspace_id."""
+    return list_test_run_history(
+        repo_name=repo_name,
+        limit=limit,
+        workspace_id=workspace_id,
+        db=db,
+    )
 
 
 @router.post("/quality/sql-portability")
 def execute_sql_portability_linter_endpoint(
     repo_name: str | None = Query(default=None),
+    workspace_id: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """
-    ADR-030: Run check-sql-portability.cjs across all 8 Laravel backends or a targeted backend,
-    returning structured SQL-01..SQL-05 violations.
+    ADR-030 & Phase C1: Run check-sql-portability.cjs across Laravel backends or a targeted
+    workspace-verified backend, returning structured SQL-01..SQL-05 violations.
     """
+    try:
+        out = run_sql_portability_linter(db, repo_name=repo_name, workspace_id=workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     execute_controlled_action(
         db=db,
         action_name="sql_portability.lint",
+        workspace_id=workspace_id,
         params={"repo_name": repo_name or "ALL"},
     )
-    return run_sql_portability_linter(db, repo_name=repo_name)
+    return out
 
 
 @router.get("/quality/adapters")

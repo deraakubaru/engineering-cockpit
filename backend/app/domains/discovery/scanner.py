@@ -183,8 +183,13 @@ def _upsert_resource(
     active_port: int | None = None,
     active_pid: int | None = None,
     ownership_mode: str = "UNMANAGED",
+    link_membership: bool = False,
 ) -> Resource:
-    """Create or update a Resource in the Global Registry and associate it with the Workspace."""
+    """
+    Create or update a Resource in the Global Registry.
+    C0.A Guard: Workspace membership is only created when `link_membership=True`
+    (explicit onboarding/linking) and never silently steals PRIMARY ownership.
+    """
     now = datetime.now(timezone.utc)
     res = db.query(Resource).filter(Resource.fingerprint == fingerprint).first()
     is_new = False
@@ -215,31 +220,32 @@ def _upsert_resource(
             res.registry_status = "REGISTERED"
         db.flush()
 
-    # ADR-008: Primary + Shared Workspace Association
-    existing_assoc = (
-        db.query(WorkspaceResource)
-        .filter(
-            WorkspaceResource.workspace_id == workspace_id,
-            WorkspaceResource.resource_id == res.id,
-        )
-        .first()
-    )
-    if not existing_assoc:
-        has_primary = (
+    # ADR-008 & C0.A: Explicit Primary + Shared Workspace Association (no silent re-linking on re-scan)
+    if link_membership:
+        existing_assoc = (
             db.query(WorkspaceResource)
             .filter(
+                WorkspaceResource.workspace_id == workspace_id,
                 WorkspaceResource.resource_id == res.id,
-                WorkspaceResource.association_type == "PRIMARY",
             )
             .first()
         )
-        db.add(
-            WorkspaceResource(
-                workspace_id=workspace_id,
-                resource_id=res.id,
-                association_type="SHARED" if has_primary else "PRIMARY",
+        if not existing_assoc:
+            has_primary = (
+                db.query(WorkspaceResource)
+                .filter(
+                    WorkspaceResource.resource_id == res.id,
+                    WorkspaceResource.association_type == "PRIMARY",
+                )
+                .first()
             )
-        )
+            db.add(
+                WorkspaceResource(
+                    workspace_id=workspace_id,
+                    resource_id=res.id,
+                    association_type="SHARED" if has_primary else "PRIMARY",
+                )
+            )
 
     # ADR-019: Update Current State
     cur_state = db.query(ResourceCurrentState).filter(ResourceCurrentState.resource_id == res.id).first()
@@ -376,11 +382,17 @@ def scan_workspace_roots(
     db: Session,
     workspace: Workspace,
     auto_register: bool = False,
+    link_new_resources: bool = False,
 ) -> dict[str, Any]:
     """
     Execute a strictly read-only engineering-aware scan across a Workspace's root_paths.
     Detects Git repos, NTFS junctions, services, local-sandbox harness, test configs, and AI governance.
+    When link_new_resources=False (default re-scan), discovered resources remain unassigned/CANDIDATE
+    without mutating WorkspaceResource memberships (Phase C0.A).
     """
+    def _upsert_scoped(**kwargs: Any) -> Resource:
+        kwargs.setdefault("link_membership", link_new_resources)
+        return _upsert_resource(**kwargs)
     toolchains = detect_toolchains()
     preferred_php = toolchains["php"]["preferred_binary"]
     ports_snap = snapshot_listening_ports_by_port(
@@ -418,7 +430,7 @@ def scan_workspace_roots(
                 # Special handling for local-sandbox NTFS junction in C:\laragon\www
                 if entry.name == "local-sandbox":
                     port_info = check_port_process(8090, ports_snapshot=ports_snap)
-                    sandbox_gateway_res = _upsert_resource(
+                    sandbox_gateway_res = _upsert_scoped(
                         db=db,
                         workspace_id=workspace.id,
                         resource_type="SERVICE",
@@ -452,7 +464,7 @@ def scan_workspace_roots(
                     discovered_count += 1
 
                     # Register Sandbox Environment Profile (.env.sandbox templates - zero secret exposure per ADR-034)
-                    sandbox_env_res = _upsert_resource(
+                    sandbox_env_res = _upsert_scoped(
                         db=db,
                         workspace_id=workspace.id,
                         resource_type="ENVIRONMENT",
@@ -486,7 +498,7 @@ def scan_workspace_roots(
                     mysql_port_info = check_port_process(3306, ports_snapshot=ports_snap)
                     for schema_def in SANDBOX_MYSQL_SCHEMAS:
                         sname = schema_def["name"]
-                        db_res = _upsert_resource(
+                        db_res = _upsert_scoped(
                             db=db,
                             workspace_id=workspace.id,
                             resource_type="DATABASE",
@@ -516,7 +528,7 @@ def scan_workspace_roots(
                         discovered_count += 1
 
                     redis_port_info = check_port_process(6379, ports_snapshot=ports_snap)
-                    redis_res = _upsert_resource(
+                    redis_res = _upsert_scoped(
                         db=db,
                         workspace_id=workspace.id,
                         resource_type="DATABASE",
@@ -550,7 +562,7 @@ def scan_workspace_roots(
                 sigs = detect_project_signatures(entry)
                 fp = compute_git_fingerprint(entry)
 
-                repo_res = _upsert_resource(
+                repo_res = _upsert_scoped(
                     db=db,
                     workspace_id=workspace.id,
                     resource_type="REPOSITORY",
@@ -637,7 +649,7 @@ def scan_workspace_roots(
                 if sigs["service_kind"]:
                     port = sigs["detected_port"]
                     port_state = check_port_process(port, ports_snapshot=ports_snap) if port else {"running": False, "pid": None, "ownership_mode": "UNMANAGED"}
-                    svc_res = _upsert_resource(
+                    svc_res = _upsert_scoped(
                         db=db,
                         workspace_id=workspace.id,
                         resource_type="SERVICE",
@@ -668,7 +680,7 @@ def scan_workspace_roots(
 
                 # Create linked Test Configuration resource if detected
                 if sigs["test_runner"]:
-                    test_res = _upsert_resource(
+                    test_res = _upsert_scoped(
                         db=db,
                         workspace_id=workspace.id,
                         resource_type="TEST_CONFIG",
@@ -689,7 +701,7 @@ def scan_workspace_roots(
 
                 # Create linked AI Agent Governance resource if AGENTS.md or CLAUDE.md exists
                 if any(g in sigs["governance_files"] for g in ("AGENTS.md", "CLAUDE.md", ".cursorrules")):
-                    ai_res = _upsert_resource(
+                    ai_res = _upsert_scoped(
                         db=db,
                         workspace_id=workspace.id,
                         resource_type="AI_AGENT",

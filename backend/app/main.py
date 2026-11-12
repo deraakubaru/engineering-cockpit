@@ -49,10 +49,10 @@ def bootstrap_initial_workspace() -> None:
             db.refresh(ws)
 
             # Perform initial read-only discovery scan on first-ever empty DB onboarding
-            scan_workspace_roots(db, ws, auto_register=True)
+            scan_workspace_roots(db, ws, auto_register=True, link_new_resources=True)
         else:
-            # Refresh existing REGISTERED resources while staging newly discovered ones as CANDIDATE (ADR-016)
-            scan_workspace_roots(db, ws, auto_register=False)
+            # Refresh existing REGISTERED resources while keeping new discoveries unassigned/CANDIDATE
+            scan_workspace_roots(db, ws, auto_register=False, link_new_resources=False)
 
         # Ensure at least one initial MonitoringSnapshot exists on boot
         if db.query(MonitoringSnapshot).count() == 0:

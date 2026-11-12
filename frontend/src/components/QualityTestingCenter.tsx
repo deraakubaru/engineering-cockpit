@@ -18,11 +18,15 @@ import {
 import { apiGet, apiPost } from '../lib/api';
 
 interface QualityTestingCenterProps {
+  selectedWorkspaceId?: string | null;
+  initialRepoHint?: string | null;
   onSelectResource: (resourceId: string) => void;
   showToast: (text: string, kind?: 'info' | 'warn' | 'error') => void;
 }
 
 export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
+  selectedWorkspaceId = null,
+  initialRepoHint = null,
   onSelectResource,
   showToast,
 }) => {
@@ -36,7 +40,7 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
   const [selectedTestRun, setSelectedTestRun] = useState<any | null>(null);
 
   // SQL Portability Linter State
-  const [sqlTargetRepo, setSqlTargetRepo] = useState<string>('backend-wms-daily');
+  const [sqlTargetRepo, setSqlTargetRepo] = useState<string>(initialRepoHint || 'ALL');
   const [sqlRunning, setSqlRunning] = useState<boolean>(false);
   const [sqlReport, setSqlReport] = useState<any | null>(null);
 
@@ -50,12 +54,25 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
     description: 'Runs Pest suites with --parallel flag on SQLite :memory:',
   });
 
+  useEffect(() => {
+    if (initialRepoHint) {
+      setSqlTargetRepo(initialRepoHint);
+    }
+  }, [initialRepoHint]);
+
   const loadQualityData = useCallback(async () => {
     setLoading(true);
     try {
+      const wsQuery = selectedWorkspaceId
+        ? `workspace_id=${encodeURIComponent(selectedWorkspaceId)}`
+        : '';
+      const regUrl = wsQuery ? `/quality/registry?${wsQuery}` : '/quality/registry';
+      const histUrl = wsQuery
+        ? `/quality/test-history?limit=40&${wsQuery}`
+        : '/quality/test-history?limit=40';
       const [reg, hist, adp] = await Promise.all([
-        apiGet<any[]>('/quality/registry'),
-        apiGet<any[]>('/quality/test-history?limit=40'),
+        apiGet<any[]>(regUrl),
+        apiGet<any[]>(histUrl),
         apiGet<any[]>('/quality/adapters'),
       ]);
       setRegistry(reg || []);
@@ -66,7 +83,7 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [selectedWorkspaceId, showToast]);
 
   useEffect(() => {
     loadQualityData();
@@ -76,7 +93,10 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
     setRunningRepo(repoName);
     try {
       const filterVal = (filterInputs[repoName] ?? defaultFilter ?? '').trim() || null;
-      const res = await apiPost<any>(`/quality/test/${repoName}/run`, {
+      const wsQuery = selectedWorkspaceId
+        ? `?workspace_id=${encodeURIComponent(selectedWorkspaceId)}`
+        : '';
+      const res = await apiPost<any>(`/quality/test/${repoName}/run${wsQuery}`, {
         test_filter: filterVal,
         test_file: null,
       });
@@ -96,7 +116,14 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
   const handleRunSqlLinter = async () => {
     setSqlRunning(true);
     try {
-      const query = sqlTargetRepo && sqlTargetRepo !== 'ALL' ? `?repo_name=${sqlTargetRepo}` : '';
+      const params = new URLSearchParams();
+      if (sqlTargetRepo && sqlTargetRepo !== 'ALL') {
+        params.set('repo_name', sqlTargetRepo);
+      }
+      if (selectedWorkspaceId) {
+        params.set('workspace_id', selectedWorkspaceId);
+      }
+      const query = params.toString() ? `?${params.toString()}` : '';
       const res = await apiPost<any>(`/quality/sql-portability${query}`, {});
       setSqlReport(res);
       showToast(
@@ -200,13 +227,28 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-xs">
+                {registry.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-6 px-4 text-center text-slate-400">
+                      No canonical test runners belong to the active workspace yet.
+                    </td>
+                  </tr>
+                )}
                 {registry.map((item) => {
                   const isRunning = runningRepo === item.repo_name;
                   const last = item.last_run;
                   const canRunTests = item.official_test_command !== '[NO_TEST_RUNNER]';
+                  const isHinted = Boolean(initialRepoHint && item.repo_name === initialRepoHint);
 
                   return (
-                    <tr key={item.repo_name} className="hover:bg-slate-800/30 transition">
+                    <tr
+                      key={item.repo_name}
+                      className={`transition ${
+                        isHinted
+                          ? 'bg-cyan-950/30 ring-1 ring-inset ring-cyan-500/40'
+                          : 'hover:bg-slate-800/30'
+                      }`}
+                    >
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
                           <button
