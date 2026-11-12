@@ -16,6 +16,11 @@ export const RiskConfirmationModal: React.FC<{
   onCancel: () => void;
 }> = ({ request, onCancel }) => {
   const [busy, setBusy] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setErrorMsg(null);
+  }, [request]);
 
   useEffect(() => {
     if (!request) return;
@@ -39,11 +44,15 @@ export const RiskConfirmationModal: React.FC<{
   const handleConfirm = async () => {
     if (busy || !request) return;
     setBusy(true);
+    setErrorMsg(null);
     try {
       const result = await request.onConfirm();
       if (result !== false) {
         onCancel();
       }
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : String(err || 'Action execution failed');
+      setErrorMsg(msg);
     } finally {
       setBusy(false);
     }
@@ -100,6 +109,14 @@ export const RiskConfirmationModal: React.FC<{
           <div className="text-[11px] text-slate-400">
             Execution is validated against ADR-021 risk policy and recorded append-only in AuditLog (ADR-044).
           </div>
+          {errorMsg && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-[11px] leading-relaxed"
+            >
+              {errorMsg}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">

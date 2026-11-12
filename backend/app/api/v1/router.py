@@ -1534,9 +1534,12 @@ def get_alert_investigation(
 
     ev_rows = (
         db.query(HistoricalEvent)
-        .filter(HistoricalEvent.event_type.in_(["ALERT_INVESTIGATION_NOTE", "ALERT_STATUS_CHANGED"]))
+        .filter(
+            HistoricalEvent.event_type.in_(["ALERT_INVESTIGATION_NOTE", "ALERT_STATUS_CHANGED"]),
+            func.json_extract(HistoricalEvent.payload, "$.alert_id") == alert.id,
+        )
         .order_by(HistoricalEvent.occurred_at.desc())
-        .limit(200)
+        .limit(25)
         .all()
     )
 

@@ -114,6 +114,7 @@ export const ObservabilityBackupPanel: React.FC<ObservabilityBackupPanelProps> =
       await loadObservabilityExtras();
     } catch (err: any) {
       showToast(err.message, 'error');
+      throw err;
     } finally {
       setBusy(false);
     }
@@ -269,7 +270,13 @@ export const ObservabilityBackupPanel: React.FC<ObservabilityBackupPanelProps> =
                 onClick={async () => {
                   const target = pendingRestoreFile;
                   setPendingRestoreFile(null);
-                  if (target) await executeRestoreBackup(target);
+                  if (target) {
+                    try {
+                      await executeRestoreBackup(target);
+                    } catch {
+                      // Toast displayed by executeRestoreBackup
+                    }
+                  }
                 }}
                 disabled={busy}
                 className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold"
