@@ -153,14 +153,14 @@ Setiap log source yang dikembalikan `/api/v1/logs/sources` wajib memiliki kontra
 
 ---
 
-## 7. Status Kandidat ADR (`C0.D3`)
+## 7. Status Kandidat ADR (`C0.D3` — Diperbarui di C3)
 
-Kedua ADR berikut dicatat sebagai **`PROPOSED`** dan belum dikunci menjadi `ACCEPTED` sampai implementasi C2 & C3 tervalidasi oleh regression tests:
+Kedua ADR berikut awalnya berstatus `PROPOSED` pada saat C0, dan setelah tervalidasi oleh implementasi C1–C2 serta lulusnya seluruh automated suite (`pytest` 17 passed, `vitest` 12 passed, `tsc -b && vite build`) di C3, status keduanya diratifikasi menjadi **`ACCEPTED`** (dicatat juga di `document/ADR_Reconciliation`):
 
-| ADR | Judul Kandidat | Status Saat Ini | Cakupan Kontrak |
-|---|---|---|---|
-| **ADR-057** | Bounded Sequential Execution & Runner Governance | **`PROPOSED`** | Allowlist runner terdaftar, validasi path/filter, sequential lock (`HTTP 409`), process-tree cleanup & cancel lifecycle resmi, timeout & output cap (menggantikan eksekusi runner bebas). |
-| **ADR-058** | Cross-Domain Context & Session Evidence Contract | **`PROPOSED`** | Single workspace authority (`WorkspaceResource`), log source ownership deterministik, pemisahan *Live Context vs Session Snapshot*, evaluasi freshness konservatif (`FRESH`/`DIRTY_AT_TEST`/`STALE`/`UNKNOWN`), serta pemisahan navigasi-inspeksi-eksekusi. |
+| ADR | Judul | Status Awal (C0) | Status Terkini (C3) | Cakupan Kontrak |
+|---|---|---|---|---|
+| **ADR-057** | Bounded Sequential Execution & Runner Governance | `PROPOSED` | **`ACCEPTED`** | Allowlist runner terdaftar, validasi path/filter, sequential lock (`HTTP 409`), process-tree cleanup & cancel lifecycle resmi, timeout & output cap (menggantikan eksekusi runner bebas). |
+| **ADR-058** | Cross-Domain Context & Session Evidence Contract | `PROPOSED` | **`ACCEPTED`** | Single workspace authority (`WorkspaceResource`), log source ownership deterministik, pemisahan *Live Context vs Session Snapshot*, evaluasi freshness konservatif (`FRESH`/`DIRTY_AT_TEST`/`STALE`/`UNKNOWN`), serta pemisahan navigasi-inspeksi-eksekusi. |
 
 ---
 

@@ -455,4 +455,21 @@ Dengan dikuncinya **ADR-054, ADR-055, dan ADR-056**, Engineering Cockpit kini me
 
 ---
 
-**End of Canonical ADR Register v1.3**
+## Domain F — Operational Workflow Integration (ADR-057 to ADR-058 — Phase C Ratified)
+
+| ADR | Canonical Title | Decision | Blueprint Phase | Status |
+|---|---|---|---|---|
+| ADR-057 | Bounded Sequential Execution & Runner Governance | Sequential `_RUNNER_EXEC_LOCK` (`HTTP 409`), `CANONICAL_TEST_REGISTRY` allowlist, strict `test_file`/`test_filter` validation, `shell=False`, hard timeouts, bounded output (`ADR-034`), and official `Popen` + process-tree cancel lifecycle | Phase C (C0–C3) | ACCEPTED |
+| ADR-058 | Cross-Domain Context & Session Evidence Contract | Central backend `workspace_scope` authority, explicit non-mutating discovery (`CANDIDATE` default), deterministic log ownership (`BOUND` vs `AMBIGUOUS_UNBOUND`), separated navigation/inspection/execution, and conservative Git evidence freshness (`FRESH`/`DIRTY_AT_TEST`/`STALE`/`UNKNOWN`) | Phase C (C0–C3) | ACCEPTED |
+
+### ADR-057 — Bounded Sequential Execution & Runner Governance
+- **Keputusan:** Seluruh eksekusi Quality Runner, SQL Portability Linter, dan Pre-Flight batch berjalan secara **sekuensial** di bawah `_RUNNER_EXEC_LOCK` (`HTTP 409 Conflict` saat tumpang tindih), maksimal 3 repository per opt-in *Pre-Flight + Impacted Repositories* (`stop-on-fail`), input tervalidasi ketat, tanpa shell, serta memiliki lifecycle `cancel` yang menghentikan process tree (`taskkill /T /F`) sebelum lock dilepas.
+- **Referensi Implementasi & Verifikasi:** [backend/app/domains/quality/engine.py](../backend/app/domains/quality/engine.py), [backend/tests/test_phase_c2_preflight_evidence.py](../backend/tests/test_phase_c2_preflight_evidence.py), [backend/tests/test_phase_c3_e2e_workflows.py](../backend/tests/test_phase_c3_e2e_workflows.py).
+
+### ADR-058 — Cross-Domain Context & Session Evidence Contract
+- **Keputusan:** Resolusi workspace berpusat pada `WorkspaceResource` (`backend/app/core/workspace_scope.py`), log source memiliki kepemilikan deterministik (`BOUND` vs `AMBIGUOUS_UNBOUND`), navigasi lintas-domain bersifat murni read-only tanpa side-effect eksekusi, dan evidence sesi/Task Brief/MCP mengevaluasi `git_head_sha` + non-sensitive `working_tree_fingerprint` secara konservatif (`FRESH` / `DIRTY_AT_TEST` / `STALE` / `UNKNOWN`).
+- **Referensi Implementasi & Verifikasi:** [document/PHASE_C0_WORKFLOW_CONTRACTS.md](PHASE_C0_WORKFLOW_CONTRACTS.md), [backend/app/adapters/git_adapter.py](../backend/app/adapters/git_adapter.py), [backend/app/domains/logs/collector.py](../backend/app/domains/logs/collector.py), [backend/app/domains/sessions/manager.py](../backend/app/domains/sessions/manager.py), [backend/tests/test_phase_c1_scoping.py](../backend/tests/test_phase_c1_scoping.py).
+
+---
+
+**End of Canonical ADR Register v1.4**
