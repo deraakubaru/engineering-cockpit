@@ -39,6 +39,13 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
   const [filterInputs, setFilterInputs] = useState<Record<string, string>>({});
   const [selectedTestRun, setSelectedTestRun] = useState<any | null>(null);
 
+  // Phase C2 Pre-Flight Orchestration State (C0.B & C0.D1)
+  const [preflightRepo, setPreflightRepo] = useState<string>(initialRepoHint || '');
+  const [preflightIncludeImpacted, setPreflightIncludeImpacted] = useState<boolean>(false);
+  const [preflightPreview, setPreflightPreview] = useState<any | null>(null);
+  const [preflightResult, setPreflightResult] = useState<any | null>(null);
+  const [preflightBusy, setPreflightBusy] = useState<boolean>(false);
+
   // SQL Portability Linter State
   const [sqlTargetRepo, setSqlTargetRepo] = useState<string>(initialRepoHint || 'ALL');
   const [sqlRunning, setSqlRunning] = useState<boolean>(false);
@@ -57,6 +64,8 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
   useEffect(() => {
     if (initialRepoHint) {
       setSqlTargetRepo(initialRepoHint);
+      setPreflightRepo(initialRepoHint);
+      setPreflightPreview(null);
     }
   }, [initialRepoHint]);
 
@@ -78,6 +87,13 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
       setRegistry(reg || []);
       setHistory(hist || []);
       setAdapters(adp || []);
+      if (reg && reg.length > 0) {
+        setPreflightRepo((prev) =>
+          prev && reg.some((r) => r.repo_name === prev) ? prev : reg[0].repo_name
+        );
+      } else {
+        setPreflightRepo('');
+      }
     } catch (err: any) {
       showToast(`Failed to load Quality Center data: ${err.message}`, 'error');
     } finally {
@@ -205,7 +221,154 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
 
       {/* TAB 1: CANONICAL TEST RUNNER MATRIX (ADR-030) */}
       {activeTab === 'MATRIX' && (
-        <div className="bg-slate-900/85 border border-slate-800 rounded-xl overflow-hidden">
+        <div className="space-y-4">
+          {/* Bounded Pre-Flight Readiness Bar (Phase C0.B & C0.D1) */}
+          <div className="p-4 rounded-xl bg-slate-900/90 border border-cyan-500/30 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4" />
+                  Pre-Flight Readiness & Sequential Runner (C0.D1 · Max 3 Repos · Stop-On-Fail)
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  Preview exact eligible targets before running. Concurrent runner calls return HTTP 409 safely.
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={preflightRepo}
+                  onChange={(e) => {
+                    setPreflightRepo(e.target.value);
+                    setPreflightPreview(null);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 font-mono"
+                >
+                  {registry
+                    .filter((r) => r.official_test_command !== '[NO_TEST_RUNNER]')
+                    .map((r) => (
+                      <option key={r.repo_name} value={r.repo_name}>
+                        {r.repo_name}
+                      </option>
+                    ))}
+                </select>
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={preflightIncludeImpacted}
+                    onChange={(e) => {
+                      setPreflightIncludeImpacted(e.target.checked);
+                      setPreflightPreview(null);
+                    }}
+                  />
+                  + Impacted (Max 3)
+                </label>
+                <button
+                  disabled={!preflightRepo || preflightBusy}
+                  onClick={async () => {
+                    try {
+                      const p = new URLSearchParams({
+                        repo_name: preflightRepo,
+                        include_impacted: String(preflightIncludeImpacted),
+                      });
+                      if (selectedWorkspaceId) p.set('workspace_id', selectedWorkspaceId);
+                      const data = await apiGet<any>(`/quality/preflight/preview?${p.toString()}`);
+                      setPreflightPreview(data);
+                    } catch (err: any) {
+                      showToast(`Preview failed: ${err.message}`, 'error');
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                >
+                  Preview Targets
+                </button>
+                <button
+                  disabled={!preflightRepo || preflightBusy}
+                  onClick={async () => {
+                    setPreflightBusy(true);
+                    try {
+                      const res = await apiPost<any>('/quality/preflight', {
+                        repo_name: preflightRepo,
+                        include_impacted: preflightIncludeImpacted,
+                        workspace_id: selectedWorkspaceId || null,
+                      });
+                      setPreflightResult(res);
+                      showToast(
+                        `Pre-Flight [${res.status}] completed (${res.steps?.length || 0} repos in ${res.duration_ms}ms)`,
+                        res.status === 'PASSED' ? 'info' : 'warn'
+                      );
+                      await loadQualityData();
+                    } catch (err: any) {
+                      showToast(`Pre-Flight failed: ${err.message}`, 'error');
+                    } finally {
+                      setPreflightBusy(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-semibold"
+                >
+                  {preflightBusy
+                    ? 'Running Pre-Flight...'
+                    : preflightIncludeImpacted
+                    ? 'Run Pre-Flight + Impacted Repositories'
+                    : 'Run Pre-Flight (Selected Repo)'}
+                </button>
+                {preflightBusy && (
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await apiPost<any>(
+                          selectedWorkspaceId
+                            ? `/quality/preflight/cancel?workspace_id=${encodeURIComponent(selectedWorkspaceId)}`
+                            : '/quality/preflight/cancel',
+                          {}
+                        );
+                        showToast(`Runner cancel requested (${res.status})`, 'warn');
+                      } catch (err: any) {
+                        showToast(`Cancel error: ${err.message}`, 'error');
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/35 text-rose-300 border border-rose-500/40 font-semibold"
+                  >
+                    Cancel Runner
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {preflightPreview && (
+              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-[11px] space-y-1.5">
+                <div className="font-semibold text-slate-200">
+                  Planned Serial Targets ({preflightPreview.eligible_targets?.length || 0}/3 · Stop-On-Fail):{' '}
+                  <span className="font-mono text-cyan-300">
+                    {(preflightPreview.eligible_targets || []).map((t: any) => t.repo_name).join(' → ')}
+                  </span>
+                </div>
+                {(preflightPreview.skipped_candidates || []).length > 0 && (
+                  <div className="text-slate-400">
+                    Skipped:{' '}
+                    {preflightPreview.skipped_candidates
+                      .map((s: any) => `${s.repo_name} (${s.reason})`)
+                      .join(', ')}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {preflightResult && (
+              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold text-white mr-2">Last Pre-Flight:</span>
+                  <span className="font-mono text-cyan-300">{preflightResult.primary_repo}</span> →{' '}
+                  <strong className={preflightResult.status === 'PASSED' ? 'text-emerald-300' : 'text-rose-300'}>
+                    {preflightResult.status}
+                  </strong>{' '}
+                  ({preflightResult.duration_ms}ms)
+                </div>
+                <span className="font-mono text-slate-400">Audit: {preflightResult.audit_id || 'N/A'}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-slate-900/85 border border-slate-800 rounded-xl overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-200">
               Canonical 13-Repository Test & Build Runner Matrix (`test-runner-registry.cjs`)
@@ -300,7 +463,7 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
                               >
                                 {last.status} ({last.passed_count}P / {last.failed_count}F)
                               </span>
-                              <span
+                                <span
                                 className={`px-1.5 py-0.5 text-[9px] font-mono rounded ${
                                   last.regression_status === 'REGRESSION'
                                     ? 'bg-rose-600/30 text-rose-200 border border-rose-500'
@@ -311,6 +474,20 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
                               >
                                 {last.regression_status}
                               </span>
+                              {item.evidence_freshness?.status && (
+                                <span
+                                  title={item.evidence_freshness.reason}
+                                  className={`px-1.5 py-0.5 text-[9px] font-mono rounded border ${
+                                    item.evidence_freshness.status === 'FRESH'
+                                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                      : item.evidence_freshness.status === 'DIRTY_AT_TEST'
+                                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                      : 'bg-slate-800 text-slate-300 border-slate-700'
+                                  }`}
+                                >
+                                  {item.evidence_freshness.status}
+                                </span>
+                              )}
                             </div>
                             <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono">
                               <span>{last.duration_ms}ms</span>
@@ -361,6 +538,7 @@ export const QualityTestingCenter: React.FC<QualityTestingCenterProps> = ({
                 })}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}

@@ -100,6 +100,32 @@ def inspect_git_repository(repo_path: Path) -> dict[str, Any]:
         if fname in SENSITIVE_FILE_NAMES or fname.startswith(".env"):
             sensitive_warnings.append(f"Sensitive file '{f}' is modified or untracked in working tree")
 
+    # Full HEAD SHA and non-sensitive working tree fingerprint (Phase C0.D2 & ADR-034)
+    code_head, head_sha_raw = _run_git_readonly(repo_path, ["rev-parse", "HEAD"])
+    head_sha = head_sha_raw.strip() if code_head == 0 and head_sha_raw.strip() else None
+
+    fp_hasher = hashlib.sha256()
+    fp_hasher.update(f"head:{head_sha or 'UNBORN'}|branch:{branch}|dirty:{bool(all_touched)}\n".encode("utf-8"))
+    for line in sorted(porcelain.splitlines()):
+        if not line.startswith("# "):
+            fp_hasher.update((line + "\n").encode("utf-8"))
+    for rel in sorted(all_touched):
+        fname = Path(rel).name
+        is_sensitive = fname in SENSITIVE_FILE_NAMES or fname.startswith(".env")
+        target = repo_path / rel
+        if is_sensitive:
+            # ADR-034: Never read or stat-hash contents of .env*/secrets; record presence marker only
+            fp_hasher.update(f"{rel}:SENSITIVE:{target.exists()}\n".encode("utf-8"))
+        elif target.exists():
+            try:
+                st = target.lstat()
+                fp_hasher.update(f"{rel}:{st.st_size}:{st.st_mtime_ns}\n".encode("utf-8"))
+            except Exception:
+                fp_hasher.update(f"{rel}:STAT_ERR\n".encode("utf-8"))
+        else:
+            fp_hasher.update(f"{rel}:MISSING\n".encode("utf-8"))
+    working_tree_fingerprint = fp_hasher.hexdigest()
+
     # Also detect existing .env* files on disk without reading their contents
     env_files_present = [
         p.name for p in repo_path.glob(".env*") if p.is_file()
@@ -166,6 +192,8 @@ def inspect_git_repository(repo_path: Path) -> dict[str, Any]:
         "available": True,
         "health_status": health_status,
         "branch": branch,
+        "head_sha": head_sha,
+        "working_tree_fingerprint": working_tree_fingerprint,
         "upstream": upstream,
         "ahead": ahead,
         "behind": behind,
@@ -187,6 +215,70 @@ def inspect_git_repository(repo_path: Path) -> dict[str, Any]:
         "last_commit": recent_commits[0] if recent_commits else None,
         "recent_commits": recent_commits,
         "branches": branches,
+    }
+
+
+def capture_git_evidence_fingerprint(repo_path: Path) -> dict[str, Any]:
+    """Return conservative Git HEAD + non-sensitive working-tree fingerprint snapshot (Phase C0.D2)."""
+    info = inspect_git_repository(repo_path)
+    return {
+        "available": bool(info.get("available")),
+        "branch": info.get("branch"),
+        "head_sha": info.get("head_sha"),
+        "is_dirty": info.get("is_dirty"),
+        "working_tree_fingerprint": info.get("working_tree_fingerprint"),
+    }
+
+
+def evaluate_test_evidence_freshness(
+    run_record: dict[str, Any] | None,
+    live_git: dict[str, Any] | None,
+) -> dict[str, str]:
+    """
+    Phase C0.D2 Conservative Evidence Trust evaluator:
+    Returns FRESH, DIRTY_AT_TEST, STALE, or UNKNOWN. Never claims FRESH without matching
+    git_head_sha + working_tree_fingerprint + clean working tree state.
+    """
+    if not run_record:
+        return {"status": "UNKNOWN", "reason": "No test execution record exists"}
+
+    run_status = str(run_record.get("status") or "").upper()
+    if run_status in ("TIMED_OUT", "CANCELLED"):
+        return {"status": "STALE", "reason": f"Test run ended as {run_status}"}
+
+    rec_head = run_record.get("git_head_sha")
+    rec_fp = run_record.get("working_tree_fingerprint")
+    rec_dirty = run_record.get("git_is_dirty")
+
+    if (
+        not rec_head
+        or not rec_fp
+        or rec_dirty is None
+        or not live_git
+        or not live_git.get("available")
+        or not live_git.get("head_sha")
+        or not live_git.get("working_tree_fingerprint")
+    ):
+        return {
+            "status": "UNKNOWN",
+            "reason": "Missing Git HEAD/working-tree fingerprint at test time or live inspection",
+        }
+
+    if live_git["head_sha"] != rec_head:
+        return {"status": "STALE", "reason": "Repository HEAD commit changed after test run"}
+
+    if live_git["working_tree_fingerprint"] != rec_fp:
+        return {"status": "STALE", "reason": "Working tree files changed after test run"}
+
+    if rec_dirty is True or live_git.get("is_dirty") is True:
+        return {
+            "status": "DIRTY_AT_TEST",
+            "reason": "Executed on dirty working tree; unchanged since test run",
+        }
+
+    return {
+        "status": "FRESH",
+        "reason": "Clean working tree and HEAD commit match tested code",
     }
 
 

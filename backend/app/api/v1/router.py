@@ -45,11 +45,16 @@ from app.domains.monitoring.engine import (
 from app.core.security import sanitize_payload
 from app.domains.quality.engine import (
     CANONICAL_TEST_REGISTRY,
+    RunnerBusyError,
+    cancel_active_runner,
     execute_repository_tests,
     get_adapter_sdk_catalog,
+    get_runner_execution_status,
     get_test_runner_registry,
     list_test_run_history,
+    preview_preflight_targets,
     register_custom_adapter,
+    run_preflight_workflow,
     run_sql_portability_linter,
 )
 from app.domains.runtime.manager import (
@@ -66,6 +71,7 @@ from app.domains.runtime.manager import (
     stop_service_resource,
 )
 from app.domains.sessions.manager import (
+    attach_session_evidence,
     create_contextual_session,
     execute_mcp_tool_call,
     generate_agent_task_brief,
@@ -175,6 +181,13 @@ class TaskBriefGenerateRequest(BaseModel):
     task_goal: str
     target_agent: str = "Antigravity"
     session_id: str | None = None
+    workspace_id: str | None = None
+
+
+class PreflightExecuteRequest(BaseModel):
+    repo_name: str
+    include_impacted: bool = False
+    workspace_id: str | None = None
 
 
 class McpToolCallRequest(BaseModel):
@@ -2309,8 +2322,63 @@ def run_repository_tests_endpoint(
             test_file=req.test_file,
             workspace_id=workspace_id,
         )
+    except RunnerBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/quality/runner/status")
+def get_quality_runner_status_endpoint() -> dict[str, Any]:
+    """Phase C0.B: Return read-only execution state of the sequential Quality/Pre-Flight runner."""
+    return get_runner_execution_status()
+
+
+@router.get("/quality/preflight/preview")
+def preview_preflight_endpoint(
+    repo_name: str = Query(...),
+    include_impacted: bool = Query(default=False),
+    workspace_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Phase C0.D1: Preview eligible and skipped targets before executing Pre-Flight."""
+    try:
+        return preview_preflight_targets(
+            db=db,
+            repo_name=repo_name,
+            include_impacted=include_impacted,
+            workspace_id=workspace_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/quality/preflight")
+def run_preflight_endpoint(
+    req: PreflightExecuteRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Phase C0.B & C0.D1: Execute bounded sequential Pre-Flight check (max 3 repos, stop-on-fail)."""
+    try:
+        return run_preflight_workflow(
+            db=db,
+            repo_name=req.repo_name,
+            include_impacted=req.include_impacted,
+            workspace_id=req.workspace_id,
+        )
+    except RunnerBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/quality/preflight/cancel")
+def cancel_preflight_endpoint(
+    workspace_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Phase C0.B: Cancel active Quality/Pre-Flight runner and terminate its process tree."""
+    return cancel_active_runner(db=db, workspace_id=workspace_id)
 
 
 @router.get("/quality/test-history")
@@ -2341,6 +2409,8 @@ def execute_sql_portability_linter_endpoint(
     """
     try:
         out = run_sql_portability_linter(db, repo_name=repo_name, workspace_id=workspace_id)
+    except RunnerBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     execute_controlled_action(
@@ -2391,6 +2461,18 @@ def sync_session_context_endpoint(
     """Phase 5: Refresh live Git branch & runtime snapshot for an Engineering Session."""
     try:
         return sync_session_live_context(db, session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/sessions/{session_id}/evidence")
+def attach_session_evidence_endpoint(
+    session_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Phase C0.D: Explicitly capture workspace-scoped Git, Quality & Runtime evidence snapshot."""
+    try:
+        return attach_session_evidence(db, session_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
@@ -2453,15 +2535,19 @@ def generate_task_brief_endpoint(
     req: TaskBriefGenerateRequest,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """ADR-032 & ADR-034: 1-Click Structured Agent Task Brief & Context Bundler for Antigravity / Claude / Cursor."""
-    return generate_agent_task_brief(
-        db=db,
-        resource_ids=req.resource_ids,
-        task_title=req.task_title,
-        task_goal=req.task_goal,
-        target_agent=req.target_agent,
-        session_id=req.session_id,
-    )
+    """ADR-032, ADR-034 & C0.D: Structured Agent Task Brief & Context Bundler with session/workspace isolation."""
+    try:
+        return generate_agent_task_brief(
+            db=db,
+            resource_ids=req.resource_ids,
+            task_title=req.task_title,
+            task_goal=req.task_goal,
+            target_agent=req.target_agent,
+            session_id=req.session_id,
+            workspace_id=req.workspace_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/knowledge/documents")

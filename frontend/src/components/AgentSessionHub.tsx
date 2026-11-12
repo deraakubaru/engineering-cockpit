@@ -172,6 +172,16 @@ export const AgentSessionHub: React.FC<AgentSessionHubProps> = ({
     }
   };
 
+  const handleCaptureEvidence = async (sessionId: string) => {
+    try {
+      const res = await apiPost<any>(`/sessions/${sessionId}/evidence`, {});
+      showToast(`Captured bounded Git + Quality + Runtime evidence for ${res.session_code}`, 'info');
+      await loadHubData();
+    } catch (err: any) {
+      showToast(`Capture evidence failed: ${err.message}`, 'error');
+    }
+  };
+
   const handleGenerateHandoff = async (sessionId: string) => {
     try {
       const res = await apiPost<any>(`/sessions/${sessionId}/handoff?export_to_disk=true`, {});
@@ -218,6 +228,7 @@ export const AgentSessionHub: React.FC<AgentSessionHubProps> = ({
         task_goal: briefGoal,
         target_agent: briefAgent,
         session_id: briefSessionId || null,
+        workspace_id: selectedWorkspaceId || null,
       });
       setBriefOutput(res);
       showToast(
@@ -442,6 +453,13 @@ export const AgentSessionHub: React.FC<AgentSessionHubProps> = ({
                         Sync Snapshot
                       </button>
                       <button
+                        onClick={() => handleCaptureEvidence(s.id)}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        Capture Evidence
+                      </button>
+                      <button
                         onClick={() => setInteractionSessionId(s.id)}
                         className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-medium transition"
                       >
@@ -470,30 +488,49 @@ export const AgentSessionHub: React.FC<AgentSessionHubProps> = ({
                           Click "Sync Snapshot" to capture Git working tree state.
                         </div>
                       ) : (
-                        Object.entries(repoSnaps).map(([rname, rinfo]: [string, any]) => (
-                          <div
-                            key={rname}
-                            className="p-2 rounded bg-slate-900 border border-slate-800/80 flex items-center justify-between"
-                          >
-                            <div>
-                              <span className="font-semibold text-slate-100">{rname}</span>
-                              <span className="font-mono text-cyan-300 ml-2">
-                                [{rinfo.branch}]
-                              </span>
-                            </div>
-                            <span
-                              className={`px-2 py-0.5 text-[10px] font-mono rounded ${
-                                rinfo.is_dirty
-                                  ? 'bg-amber-500/15 text-amber-300'
-                                  : 'bg-emerald-500/15 text-emerald-300'
-                              }`}
+                        Object.entries(repoSnaps).map(([rname, rinfo]: [string, any]) => {
+                          const evFresh = rinfo.latest_test_evidence?.freshness_status;
+                          return (
+                            <div
+                              key={rname}
+                              className="p-2 rounded bg-slate-900 border border-slate-800/80 flex items-center justify-between gap-2"
                             >
-                              {rinfo.is_dirty
-                                ? `${rinfo.modified_count}M / ${rinfo.untracked_count}U`
-                                : 'CLEAN'}
-                            </span>
-                          </div>
-                        ))
+                              <div className="min-w-0 truncate">
+                                <span className="font-semibold text-slate-100">{rname}</span>
+                                <span className="font-mono text-cyan-300 ml-2">
+                                  [{rinfo.branch}]
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {evFresh && (
+                                  <span
+                                    title={rinfo.latest_test_evidence?.freshness_reason}
+                                    className={`px-1.5 py-0.5 text-[10px] font-mono rounded ${
+                                      evFresh === 'FRESH'
+                                        ? 'bg-emerald-500/15 text-emerald-300'
+                                        : evFresh === 'DIRTY_AT_TEST'
+                                        ? 'bg-amber-500/15 text-amber-300'
+                                        : 'bg-slate-800 text-slate-300'
+                                    }`}
+                                  >
+                                    TEST: {evFresh}
+                                  </span>
+                                )}
+                                <span
+                                  className={`px-2 py-0.5 text-[10px] font-mono rounded ${
+                                    rinfo.is_dirty
+                                      ? 'bg-amber-500/15 text-amber-300'
+                                      : 'bg-emerald-500/15 text-emerald-300'
+                                  }`}
+                                >
+                                  {rinfo.is_dirty
+                                    ? `${rinfo.modified_count}M / ${rinfo.untracked_count}U`
+                                    : 'CLEAN'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })
                       )}
                     </div>
 
