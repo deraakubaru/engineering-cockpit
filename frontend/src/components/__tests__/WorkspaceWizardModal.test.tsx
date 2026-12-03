@@ -126,4 +126,32 @@ describe('WorkspaceWizardModal (ADR-005 Guided Setup Wizard)', () => {
       expect(onClose).toHaveBeenCalled();
     });
   });
+  it('shows preview-scan failures inline instead of behind the modal', async () => {
+    const showToast = vi.fn();
+    vi.spyOn(api, 'apiGet').mockResolvedValue([]);
+    const post = vi
+      .spyOn(api, 'apiPost')
+      .mockRejectedValueOnce(new api.ApiError('POST', '/workspaces/preview-scan', 401, 'Authentication required'))
+      .mockRejectedValueOnce(new api.ApiError('POST', '/workspaces/preview-scan', 500, 'disk unavailable'));
+
+    render(
+      <WorkspaceWizardModal
+        isOpen={true}
+        onClose={vi.fn()}
+        existingWorkspaces={mockExistingWorkspaces}
+        onSuccess={vi.fn()}
+        showToast={showToast}
+      />
+    );
+    fireEvent.change(screen.getByPlaceholderText('e.g. WMS Logistics & Inbound Slice'), { target: { value: 'Scan Test' } });
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /Test & Preview Scan/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Scanning needs the operator key');
+
+    fireEvent.click(screen.getByRole('button', { name: /Test & Preview Scan/ }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Preview scan failed: disk unavailable'));
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(showToast).not.toHaveBeenCalled();
+  });
 });
