@@ -19,12 +19,13 @@ Bagian di bawah (Section 1–3) adalah rencana awal tanggal 10 November 2026. Ko
 | Phase B | Hardening TD-B01/TD-B02 + regression suite | **Selesai** (12 Nov) |
 | Phase C (C0–C3) | Workflow terintegrasi: scoping per workspace, Pre-Flight runner, evidence sesi, E2E test | **Selesai** (12 Nov) |
 | Phase H1–H2.4 (Domain G) | Harness mapping, extractor HTTP/DB/env, unified drift classifier | **Selesai** (18 Nov) |
-| Phase H2.5 (Domain G) | Baseline lifecycle (candidate → validate → promote → deactivate), local auth adapter, RBAC, legacy decommission | **Selesai di backend**. Belum ada UI untuk baseline/harness |
+| Phase H2.5 (Domain G) | Baseline lifecycle (candidate → validate → promote → deactivate), local auth adapter, RBAC, legacy decommission | **Selesai**. UI menyusul 3 Des (menu *Harness & Baselines*) |
 | Audit 1–3 Des | Token wajib untuk semua mutasi, guard `Host`, validasi path & git ref, RBAC config ditegakkan, route decommission ditambahkan, log butuh token | **Selesai** (merged ke `main`, PR #1) |
 | Phase 6 | Team readiness & multi-user | Belum dimulai |
 
 **Pekerjaan terbuka:**
-- UI frontend untuk harness mapping & baseline lifecycle (API sudah ada, frontend belum memakainya).
+- ~~UI frontend untuk harness mapping & baseline lifecycle~~ (selesai 3 Des: tab Baseline Lifecycle, Harness Mapping, Drift Findings; retire legacy H1 via challenge).
+- UI lanjutan baseline: membuat *drift acceptance record* & *evidence acknowledgment* (tanpa ini promosi di workspace dengan temuan HIGH/unverified selalu BLOCKED), dan jalur transisi atomik legacy → modern (`transition-challenge` / `transition/confirm`).
 - ~~Migrasi skema database~~ (selesai 3 Des: Alembic, baseline `0001`).
 - Memecah file besar: ~~`router.py`~~ (selesai 3 Des: 13 modul di `api/v1/routes/`), `baseline_service.py` (±3,1 rb), ~~`App.tsx`~~ (selesai 3 Des: 575 baris + `shell/` & `views/`, ditambah 8 tes App).
 - ~~Tes untuk modul yang belum punya tes langsung: `monitoring`, `logs`, `sessions`, `backup_manager`, `mcp_server`~~ (selesai 3 Des: 91 tes baru, sekaligus memperbaiki 4 bug yang ditemukan tes: token `Bearer` bocor di redaksi log, update sesi bisa menautkan resource dari workspace lain, restore backup bisa tertimpa snapshot pengamannya sendiri, dan ring buffer snapshot menyimpan satu baris lebih).

@@ -1764,16 +1764,16 @@ def deactivate_active_baseline(
 
     try:
         with atomic_promotion_transaction(db) as conn:
-            active_baseline = (
-                db.query(ResourceConfig)
-                .filter(
-                    ResourceConfig.workspace_id == workspace_id,
-                    ResourceConfig.is_active == True,
-                )
-                .first()
-            )
+            rows = _active_baseline_rows(db, workspace_id)
+            active_baseline = rows[0] if rows else None
             if not active_baseline:
                 raise ValueError("No active baseline found for this workspace")
+            if is_legacy_h1_baseline(active_baseline):
+                raise BaselineConflictError(
+                    f"Active baseline #{active_baseline.revision_number} is a legacy Phase H1 baseline",
+                    error_code="E_LEGACY_REQUIRES_DECOMMISSION",
+                    detail="Retire legacy baselines through the legacy decommission or transition flow.",
+                )
 
             now = _now()
             deactivated_at = now.isoformat()
@@ -1825,16 +1825,38 @@ def deactivate_active_baseline(
         _BASELINE_PROMOTION_LOCK.release()
 
 
-def get_active_baseline(db: Session, workspace_id: str) -> dict[str, Any]:
-    """Retrieve current active baseline for workspace."""
-    active_baseline = (
+def _active_baseline_rows(db: Session, workspace_id: str) -> list[ResourceConfig]:
+    """Active harness-baseline rows (modern or legacy H1) on the workspace anchor, newest first.
+
+    resource_configs also holds non-baseline configs (e.g. toolchain overrides), so a
+    workspace-wide "any active row" lookup could return, or deactivate, the wrong thing.
+    """
+    try:
+        anchor = _find_anchor_resource(db, workspace_id)
+    except ValueError:
+        return []
+    rows = (
         db.query(ResourceConfig)
         .filter(
             ResourceConfig.workspace_id == workspace_id,
-            ResourceConfig.is_active == True,
+            ResourceConfig.resource_id == anchor.id,
+            ResourceConfig.is_active == True,  # noqa: E712
         )
-        .first()
+        .order_by(ResourceConfig.revision_number.desc())
+        .all()
     )
+    return [
+        r
+        for r in rows
+        if isinstance(r.config_payload, dict)
+        and (r.config_payload.get("config_type") == "HARNESS_BASELINE" or is_legacy_h1_baseline(r))
+    ]
+
+
+def get_active_baseline(db: Session, workspace_id: str) -> dict[str, Any]:
+    """Retrieve current active harness baseline (modern or legacy H1) on the workspace anchor."""
+    rows = _active_baseline_rows(db, workspace_id)
+    active_baseline = rows[0] if rows else None
     if not active_baseline:
         return {"has_active_baseline": False, "active_baseline": None}
 

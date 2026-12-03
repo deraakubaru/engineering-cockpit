@@ -8,6 +8,7 @@ export type NavDomain =
   | 'QUALITY'
   | 'AGENTS'
   | 'SESSIONS'
+  | 'GOVERNANCE'
   | 'AUDIT'
   | 'SETTINGS'
   | 'RESOURCE_DETAIL';
