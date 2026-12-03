@@ -5,7 +5,7 @@ Aligned with ADR-040 (Deployment Profiles) & ADR-049 (6-Level Configuration Hier
 from enum import Enum
 from pathlib import Path
 from typing import Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class DeploymentProfile(str, Enum):
@@ -33,6 +33,14 @@ class CockpitSettings(BaseModel):
     deployment_profile: DeploymentProfile = DeploymentProfile.LOCAL
     host: str = "127.0.0.1"
     port: int = 8765
+    cors_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:5175",
+            "http://127.0.0.1:5175",
+            "http://localhost:8765",
+            "http://127.0.0.1:8765",
+        ]
+    )
     data_dir: Path = Field(
         default_factory=lambda: Path(__file__).resolve().parents[3] / ".cockpit_data"
     )
@@ -44,6 +52,23 @@ class CockpitSettings(BaseModel):
     allow_auto_git_mutation: bool = False
     allow_destructive_fs: bool = False
     allow_external_process_kill_by_default: bool = False
+
+    # ADR-060 / Phase H2.5-D.1-A.5 Local Authentication Adapter settings
+    local_auth_token_path: Path = Field(
+        default_factory=lambda: Path(__file__).resolve().parents[3] / ".cockpit_data" / "local_token"
+    )
+    local_worker_lock_path: Path = Field(
+        default_factory=lambda: Path(__file__).resolve().parents[3] / ".cockpit_data" / "cockpit_worker.lock"
+    )
+    local_operator_role: str = "operator"
+    auth_adapter_type: str = "LOCAL"
+    testing: bool = False
+
+    @field_validator("testing", mode="before")
+    @classmethod
+    def prevent_env_testing(cls, v: Any) -> bool:
+        # Strictly prevent activating testing flag from env vars or external configurations
+        return False
 
     @property
     def db_path(self) -> Path:

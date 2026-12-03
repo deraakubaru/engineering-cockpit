@@ -27,6 +27,7 @@ ACTION_RISK_REGISTRY: dict[str, ActionRiskLevel] = {
     "workspace.create": ActionRiskLevel.CONTROLLED,
     "workspace.update": ActionRiskLevel.CONTROLLED,
     "workspace.archive": ActionRiskLevel.CONFIRMED,
+    "workspace.delete": ActionRiskLevel.CONFIRMED,
     "workspace.assign_resource": ActionRiskLevel.CONTROLLED,
     "workspace.remove_resource": ActionRiskLevel.CONTROLLED,
     "alert.acknowledge": ActionRiskLevel.SAFE,
@@ -54,11 +55,24 @@ ACTION_RISK_REGISTRY: dict[str, ActionRiskLevel] = {
     "mcp.tool_call": ActionRiskLevel.READ_ONLY,
     "config.create_revision": ActionRiskLevel.CONTROLLED,
     "config.rollback": ActionRiskLevel.CONFIRMED,
+    "baseline.legacy_preview": ActionRiskLevel.READ_ONLY,
+    "baseline.legacy_challenge": ActionRiskLevel.CONTROLLED,
+    "baseline.legacy_decommission": ActionRiskLevel.CONFIRMED,
     "logs.inspect": ActionRiskLevel.READ_ONLY,
     "runtime.healthcheck": ActionRiskLevel.READ_ONLY,
     "script.execute_arbitrary": ActionRiskLevel.RESTRICTED,
     "process.kill_external": ActionRiskLevel.RESTRICTED,
 }
+
+# Ratified Domain G Governance & Configuration Permissions (ADR-060 / Decision D2)
+PERMISSION_CONFIG_MUTATE = "config:mutate"
+PERMISSION_CONFIG_ROLLBACK = "config:rollback"
+PERMISSION_BASELINE_LEGACY_DECOMMISSION = "baseline:legacy:decommission"
+
+PERMISSION_BASELINE_CANDIDATE_CREATE = "baseline:candidate:create"
+PERMISSION_BASELINE_PROMOTE = "baseline:promote"
+PERMISSION_BASELINE_DEACTIVATE = "baseline:deactivate"
+
 
 SENSITIVE_KEY_PATTERN = re.compile(
     r"(secret|password|passwd|token|api[_-]?key|private[_-]?key|credential|auth|jwt)",
