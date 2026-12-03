@@ -34,7 +34,7 @@ export const ToastBanner: React.FC<{ toast: { text: string; kind: ToastKind } | 
   return (
     <div
       role="status"
-      className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl border shadow-xl text-xs font-medium flex items-center gap-2.5 max-w-md ${
+      className={`fixed bottom-5 right-5 z-[70] px-4 py-3 rounded-xl border shadow-xl text-xs font-medium flex items-center gap-2.5 max-w-md ${
         toast.kind === 'error'
           ? 'bg-rose-950/95 border-rose-500/50 text-rose-200'
           : toast.kind === 'warn'

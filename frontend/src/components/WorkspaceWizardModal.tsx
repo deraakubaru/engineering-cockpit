@@ -16,7 +16,7 @@ import {
   Globe,
   Database,
 } from 'lucide-react';
-import { apiGet, apiPost } from '../lib/api';
+import { ApiError, apiGet, apiPost, describeApiError } from '../lib/api';
 
 export interface WorkspaceWizardModalProps {
   isOpen: boolean;
@@ -87,6 +87,7 @@ export const WorkspaceWizardModal: React.FC<WorkspaceWizardModalProps> = ({
   const [validPaths, setValidPaths] = useState<string[]>([]);
   const [invalidPaths, setInvalidPaths] = useState<{ path: string; reason: string }[]>([]);
   const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [scanError, setScanError] = useState<string | null>(null);
   const [scanPerformed, setScanPerformed] = useState<boolean>(false);
 
   // Step 3: Discovered Resources & Membership
@@ -149,6 +150,7 @@ export const WorkspaceWizardModal: React.FC<WorkspaceWizardModalProps> = ({
     }
 
     setIsScanning(true);
+    setScanError(null);
     try {
       const res = await apiPost<{
         valid_paths: string[];
@@ -170,7 +172,12 @@ export const WorkspaceWizardModal: React.FC<WorkspaceWizardModalProps> = ({
       setDiscoveredItems(items);
       return (res.valid_paths || []).length > 0;
     } catch (err: any) {
-      showToast(`Preview scan failed: ${err.message}`, 'error');
+      // Shown inline: a toast would render behind this modal.
+      setScanError(
+        err instanceof ApiError && err.status === 401
+          ? 'Scanning needs the operator key. Enter it in the prompt, then run the scan again.'
+          : `Preview scan failed: ${describeApiError(err)}`,
+      );
       return false;
     } finally {
       setIsScanning(false);
@@ -512,7 +519,7 @@ export const WorkspaceWizardModal: React.FC<WorkspaceWizardModalProps> = ({
                     className="text-xs text-blue-400 hover:text-blue-300 font-medium inline-flex items-center gap-1"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin' : ''}`} />
-                    Test & Preview Scan
+                    {isScanning ? 'Scanning…' : 'Test & Preview Scan'}
                   </button>
                 </div>
                 <textarea
@@ -526,6 +533,22 @@ export const WorkspaceWizardModal: React.FC<WorkspaceWizardModalProps> = ({
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
+
+              <p className="text-[11px] text-slate-500">
+                Optional: <strong>Next</strong> runs the same dry-run scan automatically. Use this to check the paths and
+                what will be found before moving on. Nothing is registered yet.
+              </p>
+
+              {isScanning && (
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-[11px]" role="status">
+                  Scanning the folders for repositories and services (this can take a few seconds)…
+                </div>
+              )}
+              {scanError && !isScanning && (
+                <div className="p-2.5 rounded-lg bg-red-950/30 border border-red-500/30 text-red-300 text-[11px]" role="alert">
+                  {scanError}
+                </div>
+              )}
 
               {/* Scan Results Feedback */}
               {scanPerformed && (
