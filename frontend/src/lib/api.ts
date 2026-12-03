@@ -48,13 +48,57 @@ function handleAuthFailure(status: number): void {
   }
 }
 
+/**
+ * Error thrown for non-2xx responses. `message` keeps the historical
+ * "API <METHOD> <path> failed: <status>" text; `status` and the parsed FastAPI
+ * `detail` (string, object such as {message, error_code, gating_reasons}, or a
+ * validation list) are attached for callers that need structured errors.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: unknown;
+
+  constructor(method: string, path: string, status: number, detail: unknown) {
+    super(`API ${method} ${path} failed: ${status}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function failResponse(method: string, path: string, res: Response): Promise<never> {
+  handleAuthFailure(res.status);
+  let detail: unknown = null;
+  try {
+    const body = await res.json();
+    detail = body && typeof body === 'object' && 'detail' in body ? (body as { detail: unknown }).detail : body;
+  } catch {
+    detail = null;
+  }
+  throw new ApiError(method, path, res.status, detail);
+}
+
+/** Human-readable text for an ApiError detail (falls back to the error message). */
+export function describeApiError(err: unknown): string {
+  if (err instanceof ApiError) {
+    const d = err.detail as any;
+    if (typeof d === 'string' && d) return d;
+    if (d && typeof d === 'object' && !Array.isArray(d)) {
+      const parts = [d.message, d.error_code ? `(${d.error_code})` : null].filter(Boolean);
+      if (parts.length) return parts.join(' ');
+    }
+    if (Array.isArray(d) && d.length && d[0]?.msg) return d.map((x: any) => x.msg).join('; ');
+    return err.message;
+  }
+  return err instanceof Error ? err.message : String(err ?? 'Unknown error');
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: getAuthHeaders(false),
   });
   if (!res.ok) {
-    handleAuthFailure(res.status);
-    throw new Error(`API GET ${path} failed: ${res.status}`);
+    await failResponse('GET', path, res);
   }
   return res.json();
 }
@@ -66,8 +110,7 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
-    handleAuthFailure(res.status);
-    throw new Error(`API POST ${path} failed: ${res.status}`);
+    await failResponse('POST', path, res);
   }
   return res.json();
 }
@@ -79,8 +122,7 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    handleAuthFailure(res.status);
-    throw new Error(`API PATCH ${path} failed: ${res.status}`);
+    await failResponse('PATCH', path, res);
   }
   return res.json();
 }
@@ -136,8 +178,7 @@ export async function apiDelete<T>(path: string): Promise<T> {
     headers: getAuthHeaders(false),
   });
   if (!res.ok) {
-    handleAuthFailure(res.status);
-    throw new Error(`API DELETE ${path} failed: ${res.status}`);
+    await failResponse('DELETE', path, res);
   }
   return res.json();
 }

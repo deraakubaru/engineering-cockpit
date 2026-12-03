@@ -27,6 +27,7 @@ import {
 import type { NavDomain, ResourceItem, WorkspaceItem } from './shell/types';
 import { ToastBanner, useToast } from './shell/useToast';
 import { AuditLogView } from './views/AuditLogView';
+import { GovernanceView } from './views/GovernanceView';
 import { OverviewView } from './views/OverviewView';
 import { RegistryView } from './views/RegistryView';
 import { ResourceDetailView } from './views/ResourceDetailView';
@@ -531,6 +532,18 @@ export default function App() {
               onSelectResource={handleOpenDetail}
               showToast={showToast}
               initialTab="SESSIONS"
+            />
+          )}
+
+          {/* Domain G: harness mapping, drift & baseline lifecycle (ADR-059, ADR-060) */}
+          {activeDomain === 'GOVERNANCE' && (
+            <GovernanceView
+              workspaceId={selectedWorkspaceId}
+              workspaces={workspaces}
+              onSelectWorkspace={handleWorkspaceSwitch}
+              hasOperatorToken={auth.hasOperatorToken}
+              onRequestAuth={auth.openAuthModal}
+              showToast={showToast}
             />
           )}
 

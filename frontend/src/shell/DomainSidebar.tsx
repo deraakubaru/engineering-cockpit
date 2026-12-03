@@ -11,6 +11,7 @@ import {
   Layers,
   Server,
   Settings,
+  ShieldCheck,
   Terminal,
 } from 'lucide-react';
 import type { NavDomain } from './types';
@@ -179,6 +180,13 @@ export const DomainSidebar: React.FC<DomainSidebarProps> = ({
             icon={<FileCode2 className="w-4 h-4 text-purple-400" />}
             active={is('SESSIONS')}
             onClick={() => onNavigate('SESSIONS')}
+          />
+          <NavItem
+            label="Harness & Baselines"
+            icon={<ShieldCheck className="w-4 h-4 text-emerald-400" />}
+            active={is('GOVERNANCE')}
+            accent="emerald"
+            onClick={() => onNavigate('GOVERNANCE')}
           />
         </NavGroup>
 

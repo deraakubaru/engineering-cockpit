@@ -16,6 +16,7 @@ const ALLOWED_URL_DOMAINS: NavDomain[] = [
   'QUALITY',
   'AGENTS',
   'SESSIONS',
+  'GOVERNANCE',
   'AUDIT',
   'SETTINGS',
 ];

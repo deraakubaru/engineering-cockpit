@@ -185,6 +185,10 @@ def create_candidate_baseline_endpoint(
             evidence_acknowledgments=[a.model_dump() for a in req.evidence_acknowledgments],
         )
         return candidate
+    except LifecycleBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineConflictError as exc:
+        raise baseline_conflict_to_http(exc)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
@@ -206,6 +210,8 @@ def validate_candidate_baseline_endpoint(
             expected_evidence_digest=req.expected_evidence_digest,
         )
         return report
+    except BaselineConflictError as exc:
+        raise baseline_conflict_to_http(exc)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
@@ -232,8 +238,10 @@ def promote_candidate_baseline_endpoint(
             change_reason=req.change_reason,
         )
         return promoted
-    except BaselineBusyError as exc:
+    except LifecycleBusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineConflictError as exc:
+        raise baseline_conflict_to_http(exc)
     except BaselineGatingError as exc:
         raise HTTPException(
             status_code=422,
@@ -278,8 +286,10 @@ def deactivate_active_baseline_endpoint(
             actor=actor,
             reason=req.reason,
         )
-    except BaselineBusyError as exc:
+    except LifecycleBusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineConflictError as exc:
+        raise baseline_conflict_to_http(exc)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
