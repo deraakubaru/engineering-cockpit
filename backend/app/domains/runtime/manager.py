@@ -32,7 +32,26 @@ from app.db.models import (
     ResourceRelationship,
 )
 from app.domains.actions.orchestrator import execute_controlled_action
+from app.domains.governance.baseline_service import (
+    BaselineConflictError,
+    is_legacy_h1_baseline,
+)
 from app.domains.logs.collector import get_logs_dir, tail_log_source
+
+DESIGNATED_ROOT_ANCHOR_UUID = "7b0502bf-5b9f-4931-acb7-fe5a48f8538f"
+
+
+def is_designated_workspace_anchor(db: Session, resource: Resource) -> bool:
+    """
+    Check if a resource is a designated root gateway anchor.
+    Matches authoritative root anchor UUID or root GATEWAY resource type.
+    """
+    if str(resource.id).lower() == DESIGNATED_ROOT_ANCHOR_UUID.lower():
+        return True
+    if resource.resource_type == "GATEWAY":
+        return True
+    return False
+
 
 # Canonical Selective Runtime Profiles (ADR-029 — Designed for Core i3-1115G4 / 12 GB RAM budget)
 SELECTIVE_RUNTIME_PROFILES: list[dict[str, Any]] = [
@@ -107,6 +126,20 @@ SELECTIVE_RUNTIME_PROFILES: list[dict[str, Any]] = [
             "redis-sandbox (:6379)",
             "local-sandbox-gateway (:8090)",
             "backend-marketing-daily-service",
+        ],
+    },
+    {
+        "id": "triwarna-member-dev",
+        "name": "Triwarna Member Migration Sandbox (Go + PHP + Website)",
+        "description": "Laragon MySQL (:3306) + Mock Gateway & SMTP Sink (:8090) + Go Backend (:8010) + PHP Legacy (:8009) + Member Website (:5176).",
+        "estimated_ram_mb": 260,
+        "target_ports": [3306, 8090, 8010, 8009, 5176],
+        "service_names": [
+            "sandbox_db_email",
+            "local-sandbox-gateway (:8090)",
+            "triwarna-member-golang-service",
+            "member-triwarna-fix-service",
+            "member-triwarna-website-service",
         ],
     },
 ]
@@ -204,8 +237,28 @@ def _resolve_spawn_spec(resource: Resource, cur_state: ResourceCurrentState | No
             "log_slug": resource.canonical_name,
         }
 
-    # 5. Vite Frontend Services (:5173, :5174)
-    if (repo_dir / "package.json").is_file() and port in (5173, 5174):
+    # 5. Go Backend Services (e.g. triwarna-member-golang :8010 in --env=sandbox mode)
+    if (repo_dir / "go.mod").is_file() and port:
+        prebuilt_exe = repo_dir / "bin" / "triwarna-member-sandbox.exe"
+        env_args = ["--env=sandbox"] if (repo_dir / ".env.sandbox").is_file() else []
+        if prebuilt_exe.is_file():
+            return {
+                "port": int(port),
+                "cmd": [str(prebuilt_exe), *env_args],
+                "cwd": str(repo_dir),
+                "description": f"Go Sandbox Binary ({prebuilt_exe.name} {' '.join(env_args)} on :{int(port)})",
+                "log_slug": resource.canonical_name,
+            }
+        return {
+            "port": int(port),
+            "cmd": ["go", "run", "./cmd/server", *env_args],
+            "cwd": str(repo_dir),
+            "description": f"Go Server (go run ./cmd/server {' '.join(env_args)} on :{int(port)})",
+            "log_slug": resource.canonical_name,
+        }
+
+    # 6. Vite Frontend Services (:5173, :5174, :5176)
+    if (repo_dir / "package.json").is_file() and port in (5173, 5174, 5176):
         npm_bin = toolchains["npm"]["binary"] or "npm.cmd"
         return {
             "port": int(port),
@@ -589,11 +642,66 @@ def create_config_revision(
     config_payload: dict[str, Any],
     change_reason: str,
     workspace_id: str | None = None,
+    actor: str = "local_engineer",
 ) -> dict[str, Any]:
-    """ADR-035 & ADR-034: Create a new sanitized configuration revision for a resource."""
+    """ADR-035 & ADR-034 & WP-B.3: Create a new sanitized configuration revision for a resource."""
     res = db.query(Resource).filter(Resource.id == resource_id).first()
     if not res:
         raise ValueError("Resource not found")
+
+    if not isinstance(config_payload, dict):
+        raise BaselineConflictError(
+            "Configuration payload must be a dictionary",
+            error_code="E_ACTIVE_CONFIG_MALFORMED",
+            detail="Configuration payload must be a JSON dictionary",
+        )
+
+    # Predicate C: Reserved Baseline Type Check
+    if config_payload.get("config_type") == "HARNESS_BASELINE":
+        raise BaselineConflictError(
+            "Creating a reserved baseline configuration type via generic API is forbidden.",
+            error_code="E_GENERIC_CONFIG_TYPE_RESERVED",
+            detail="Generic configuration creation cannot emit reserved 'HARNESS_BASELINE' config_type.",
+        )
+
+    # Predicate A: Active Baseline Presence Guard
+    active_configs = (
+        db.query(ResourceConfig)
+        .filter(ResourceConfig.resource_id == resource_id, ResourceConfig.is_active == True)
+        .all()
+    )
+    for c in active_configs:
+        c_payload = c.config_payload or {}
+        if not isinstance(c_payload, dict):
+            raise BaselineConflictError(
+                f"Active configuration #{c.revision_number} is malformed",
+                error_code="E_ACTIVE_CONFIG_MALFORMED",
+                detail="Active configuration payload is not a dictionary",
+            )
+        ctype = c_payload.get("config_type")
+        if ctype == "HARNESS_BASELINE" or is_legacy_h1_baseline(c):
+            raise BaselineConflictError(
+                f"Target resource hosts an active baseline (rev #{c.revision_number}); generic configuration modification or deactivation is prohibited.",
+                error_code="E_RESOURCE_HAS_ACTIVE_BASELINE",
+                detail="Generic configuration write would deactivate active baseline outside governance CAS.",
+            )
+        if isinstance(ctype, str) and ctype != "" and ctype not in ("RUNTIME_CONFIG", "TEST_CONFIG"):
+            if not any(ctype.startswith(p) for p in ("RUNTIME_", "ENV_", "TOOLCHAIN_")):
+                raise BaselineConflictError(
+                    f"Active configuration #{c.revision_number} has unrecognized config_type '{ctype}'",
+                    error_code="E_ACTIVE_CONFIG_IDENTITY_UNKNOWN",
+                    detail=f"Unrecognized config_type '{ctype}' on resource",
+                )
+
+    # Predicate B: Designated Anchor Root Isolation Guard
+    if is_designated_workspace_anchor(db, res):
+        # Anchor gateway is reserved exclusively for baseline configurations.
+        # PROVEN_EXPLICIT_NON_BASELINE is currently empty (∅).
+        raise BaselineConflictError(
+            "Generic non-baseline configuration on designated root anchor is unclassified and prohibited.",
+            error_code="E_ACTIVE_CONFIG_IDENTITY_UNCLASSIFIED",
+            detail="Designated root anchor accepts only baseline lifecycle configurations.",
+        )
 
     safe_payload = sanitize_payload(config_payload)
     existing = (
@@ -608,7 +716,7 @@ def create_config_revision(
 
     new_cfg = ResourceConfig(
         resource_id=resource_id,
-        workspace_id=workspace_id,
+        workspace_id=workspace_id or (res.workspace_id if hasattr(res, "workspace_id") else None),
         revision_number=next_rev,
         config_payload=safe_payload,
         change_reason=change_reason,
@@ -671,17 +779,28 @@ def rollback_config_revision(
     resource_id: str,
     target_revision: int,
     confirmed: bool = False,
+    actor: str = "local_engineer",
 ) -> dict[str, Any]:
-    """ADR-035: Controlled rollback to a previous configuration revision (CONFIRMED gate)."""
-    gate = execute_controlled_action(
-        db=db,
-        action_name="config.rollback",
-        resource_id=resource_id,
-        params={"target_revision": target_revision},
-        confirmed=confirmed,
+    """ADR-035 & WP-B.3: Controlled rollback to a previous configuration revision (CONFIRMED gate)."""
+    res = db.query(Resource).filter(Resource.id == resource_id).first()
+    if not res:
+        raise ValueError("Resource not found")
+
+    # Predicate A: Active Baseline Presence Guard (evaluated before target lookup)
+    active_configs = (
+        db.query(ResourceConfig)
+        .filter(ResourceConfig.resource_id == resource_id, ResourceConfig.is_active == True)
+        .all()
     )
-    if gate.get("status") != "SUCCEEDED":
-        return gate
+    for c in active_configs:
+        c_payload = c.config_payload or {}
+        ctype = c_payload.get("config_type") if isinstance(c_payload, dict) else None
+        if ctype == "HARNESS_BASELINE" or is_legacy_h1_baseline(c):
+            raise BaselineConflictError(
+                f"Target resource hosts an active baseline (rev #{c.revision_number}); generic rollback is prohibited.",
+                error_code="E_RESOURCE_HAS_ACTIVE_BASELINE",
+                detail="Generic rollback would deactivate active baseline outside governance CAS.",
+            )
 
     target_cfg = (
         db.query(ResourceConfig)
@@ -694,12 +813,56 @@ def rollback_config_revision(
     if not target_cfg:
         raise ValueError(f"Revision #{target_revision} not found")
 
+    target_payload = target_cfg.config_payload or {}
+    if not isinstance(target_payload, dict):
+        raise BaselineConflictError(
+            f"Target revision #{target_revision} payload is malformed",
+            error_code="E_ACTIVE_CONFIG_MALFORMED",
+            detail="Target revision payload is not a dictionary",
+        )
+
+    # Predicate C: Reserved Baseline Type Rollback Guard
+    if target_payload.get("config_type") == "HARNESS_BASELINE":
+        raise BaselineConflictError(
+            "Rollback to a reserved baseline configuration type is forbidden.",
+            error_code="E_GENERIC_CONFIG_TYPE_RESERVED",
+            detail="Cannot resurrect baseline configuration via generic rollback; re-promotion required.",
+        )
+
+    # Predicate D: Legacy Baseline Rollback Guard
+    if is_legacy_h1_baseline(target_cfg):
+        raise BaselineConflictError(
+            "Rollback to a retired legacy H1 baseline is prohibited; decommission ceremony required.",
+            error_code="E_GENERIC_ROLLBACK_LEGACY_PROHIBITED",
+            detail="Legacy baseline revisions cannot be reactivated via generic rollback.",
+        )
+
+    # Predicate B: Designated Anchor Root Isolation Guard
+    if is_designated_workspace_anchor(db, res):
+        raise BaselineConflictError(
+            "Generic non-baseline rollback on designated root anchor is unclassified and prohibited.",
+            error_code="E_ACTIVE_CONFIG_IDENTITY_UNCLASSIFIED",
+            detail="Designated root anchor accepts only baseline lifecycle configurations.",
+        )
+
+    gate = execute_controlled_action(
+        db=db,
+        action_name="config.rollback",
+        resource_id=resource_id,
+        params={"target_revision": target_revision},
+        confirmed=confirmed,
+        actor=actor,
+    )
+    if gate.get("status") != "SUCCEEDED":
+        return gate
+
     new_rev = create_config_revision(
         db=db,
         resource_id=resource_id,
-        config_payload=dict(target_cfg.config_payload or {}),
+        config_payload=dict(target_payload),
         change_reason=f"Rollback to Revision #{target_revision} (ADR-035)",
         workspace_id=target_cfg.workspace_id,
+        actor=actor,
     )
     return {
         **gate,

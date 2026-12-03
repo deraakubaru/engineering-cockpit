@@ -31,6 +31,7 @@ def execute_controlled_action(
     5. Immutable Audit Trail Recording (ADR-044)
     """
     start_ts = time.perf_counter()
+    actor = str(actor).strip() if (actor and str(actor).strip()) else "local_engineer"
     safe_params = sanitize_payload(params or {})
     risk = classify_action_risk(action_name)
 

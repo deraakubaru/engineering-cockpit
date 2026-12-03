@@ -3,11 +3,12 @@ Canonical Phase 1 & Phase 2 REST + SSE API Router.
 Implements all endpoints specified in Technical_Spec_v0.1.md, ROADMAP_v0.1.md, and ADR-001 through ADR-056.
 """
 import asyncio
+from dataclasses import asdict
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 from typing import Any
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -34,7 +35,44 @@ from app.db.models import (
 )
 from app.db.session import SessionLocal, get_db
 from app.domains.actions.orchestrator import execute_controlled_action
-from app.domains.discovery.scanner import scan_workspace_roots
+from app.domains.discovery.scanner import _ensure_relationship, preview_scan_workspace_roots, scan_workspace_roots
+from app.domains.governance.harness_mapper import (
+    BaselineBusyError,
+    build_workspace_harness_graph,
+    create_harness_mapping_snapshot,
+    get_workspace_harness_mapping,
+    query_harness_blast_radius,
+)
+from app.domains.governance.extractors.http_extractor import audit_workspace_http_contracts
+from app.domains.governance.extractors.db_extractor import audit_workspace_database_contracts
+from app.domains.governance.extractors.env_extractor import audit_workspace_env_contracts
+from app.domains.governance.classifier.unified_classifier import audit_workspace_unified_drift
+from app.domains.governance.baseline_service import (
+    create_candidate_baseline,
+    validate_candidate_baseline,
+    promote_candidate_baseline,
+    deactivate_active_baseline,
+    get_active_baseline,
+    get_baseline_history,
+    issue_legacy_to_modern_transition_challenge,
+    retire_legacy_and_promote_initial_baseline,
+    get_transition_status,
+    BaselineConflictError,
+    BaselineInternalError,
+    BaselineBusyError as LifecycleBusyError,
+    BaselineGatingError,
+)
+from app.domains.governance.baseline_schemas import (
+    BaselineCandidateCreateRequest,
+    BaselineValidationRequest,
+    BaselinePromoteRequest,
+    BaselineDeactivateRequest,
+    TransitionChallengeRequest,
+    TransitionChallengeResponse,
+    TransitionConfirmRequest,
+    TransitionConfirmResponse,
+    TransitionStatusResponse,
+)
 from app.domains.graph.impact import analyze_resource_impact
 from app.domains.logs.collector import discover_log_sources, tail_log_source
 from app.domains.monitoring.engine import (
@@ -94,6 +132,21 @@ from app.domains.system.backup_manager import (
 router = APIRouter(prefix="/api/v1", tags=["v1"])
 
 
+class WorkspacePreviewScanRequest(BaseModel):
+    root_paths: list[str] = Field(default_factory=list)
+
+
+class WorkspaceInitialMemberItem(BaseModel):
+    resource_id: str | None = None
+    discovered_fingerprint: str | None = None
+    canonical_name: str | None = None
+    resource_type: str = "REPOSITORY"
+    physical_path: str | None = None
+    association_type: str = "PRIMARY"  # PRIMARY | SHARED
+    auto_register: bool = True
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
 class WorkspaceCreateRequest(BaseModel):
     name: str
     slug: str
@@ -101,6 +154,8 @@ class WorkspaceCreateRequest(BaseModel):
     root_paths: list[str] = Field(default_factory=list)
     auto_register: bool = False
     link_discovered: bool = False
+    isolation_policy: dict[str, Any] | None = None
+    initial_members: list[WorkspaceInitialMemberItem] = Field(default_factory=list)
 
 
 class WorkspaceUpdateRequest(BaseModel):
@@ -114,6 +169,11 @@ class WorkspaceUpdateRequest(BaseModel):
 class WorkspaceResourceAssignRequest(BaseModel):
     resource_id: str
     association_type: str = "PRIMARY"  # PRIMARY | SHARED
+
+
+class HarnessSnapshotRequest(BaseModel):
+    actor: str = "local_engineer"
+    note: str = ""
 
 
 class ActionExecuteRequest(BaseModel):
@@ -424,9 +484,18 @@ def list_workspaces(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     return [_serialize_workspace_row(db, w) for w in workspaces]
 
 
+@router.post("/workspaces/preview-scan")
+def preview_workspace_scan(
+    req: WorkspacePreviewScanRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """ADR-005 & ADR-016: Dry-run read-only scan across root paths for guided setup wizard."""
+    return preview_scan_workspace_roots(db, req.root_paths)
+
+
 @router.post("/workspaces")
 def create_workspace(req: WorkspaceCreateRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
-    """ADR-005 & ADR-016: Explicitly register a new workspace and run initial read-only scan."""
+    """ADR-005 & ADR-016: Explicitly register a new workspace with atomic membership commit."""
     clean_slug = req.slug.strip().lower()
     if not clean_slug or not req.name.strip():
         raise HTTPException(status_code=400, detail="Workspace name and slug are required")
@@ -434,17 +503,106 @@ def create_workspace(req: WorkspaceCreateRequest, db: Session = Depends(get_db))
     if existing:
         raise HTTPException(status_code=400, detail=f"Workspace with slug '{clean_slug}' already exists")
 
+    iso_policy = {"enforce_workspace_boundary": True, "read_only_default": True}
+    if req.isolation_policy:
+        iso_policy.update(req.isolation_policy)
+
     ws = Workspace(
         name=req.name.strip(),
         slug=clean_slug,
         description=req.description.strip(),
         root_paths=[p.strip() for p in req.root_paths if p.strip()],
         lifecycle_status="ACTIVE",
-        isolation_policy={"enforce_workspace_boundary": True, "read_only_default": True},
+        isolation_policy=iso_policy,
     )
     db.add(ws)
-    db.commit()
-    db.refresh(ws)
+    db.flush()
+
+    members_assigned_count = 0
+    now = datetime.now(timezone.utc)
+    repo_res_map: dict[str, str] = {}
+    service_res_map: dict[str, str] = {}
+
+    # Process explicit initial_members from Guided Setup Wizard
+    if req.initial_members:
+        for m in req.initial_members:
+            assoc_type = "PRIMARY" if m.association_type == "PRIMARY" else "SHARED"
+            res_id = m.resource_id
+
+            if not res_id and (m.discovered_fingerprint or m.canonical_name):
+                # Check if resource already exists by fingerprint or name
+                existing_res = db.query(Resource).filter(
+                    (Resource.fingerprint == m.discovered_fingerprint) |
+                    (Resource.canonical_name == m.canonical_name)
+                ).first()
+                if existing_res:
+                    res_id = existing_res.id
+                else:
+                    new_res = Resource(
+                        canonical_name=m.canonical_name or "unnamed-resource",
+                        resource_type=m.resource_type,
+                        fingerprint=m.discovered_fingerprint or f"fp_{m.canonical_name}_{now.timestamp()}",
+                        physical_path=m.physical_path or "",
+                        registry_status="REGISTERED" if m.auto_register else "CANDIDATE",
+                        metadata_json=m.metadata or {},
+                        created_at=now,
+                        updated_at=now,
+                    )
+                    db.add(new_res)
+                    db.flush()
+                    res_id = new_res.id
+
+                    db.add(
+                        ResourceCurrentState(
+                            resource_id=res_id,
+                            health_status="HEALTHY",
+                            ownership_mode="UNMANAGED",
+                            state_summary={"note": "Registered via Workspace Guided Setup Wizard"},
+                            last_checked_at=now,
+                            last_reconciled_at=now,
+                        )
+                    )
+
+            if res_id:
+                res_obj = db.query(Resource).filter(Resource.id == res_id).first()
+                if res_obj:
+                    if res_obj.resource_type == "REPOSITORY":
+                        repo_res_map[res_obj.canonical_name] = res_id
+                    elif res_obj.resource_type == "SERVICE":
+                        service_res_map[res_obj.canonical_name] = res_id
+
+                if assoc_type == "PRIMARY":
+                    db.query(WorkspaceResource).filter(
+                        WorkspaceResource.resource_id == res_id,
+                        WorkspaceResource.association_type == "PRIMARY",
+                    ).update({"association_type": "SHARED"})
+
+                existing_assoc = db.query(WorkspaceResource).filter(
+                    WorkspaceResource.workspace_id == ws.id,
+                    WorkspaceResource.resource_id == res_id,
+                ).first()
+                if existing_assoc:
+                    existing_assoc.association_type = assoc_type
+                else:
+                    db.add(
+                        WorkspaceResource(
+                            workspace_id=ws.id,
+                            resource_id=res_id,
+                            association_type=assoc_type,
+                        )
+                    )
+                members_assigned_count += 1
+
+        # Wire monorepo and cross-service relationships among initial members (ADR-015)
+        for s_name, s_id in service_res_map.items():
+            for r_name, r_id in repo_res_map.items():
+                if s_name.startswith(r_name) or s_name.startswith(f"{r_name}-"):
+                    _ensure_relationship(db, r_id, s_id, "PRODUCES")
+
+        fe_svc_id = next((s_id for s_name, s_id in service_res_map.items() if "frontend" in s_name.lower()), None)
+        be_svc_id = next((s_id for s_name, s_id in service_res_map.items() if "backend" in s_name.lower()), None)
+        if fe_svc_id and be_svc_id:
+            _ensure_relationship(db, fe_svc_id, be_svc_id, "DEPENDS_ON")
 
     execute_controlled_action(
         db=db,
@@ -455,19 +613,29 @@ def create_workspace(req: WorkspaceCreateRequest, db: Session = Depends(get_db))
             "root_paths": ws.root_paths,
             "auto_register": req.auto_register,
             "link_discovered": req.link_discovered,
+            "initial_members_count": members_assigned_count,
         },
     )
-    scan_result = (
-        scan_workspace_roots(
+
+    scan_result = None
+    if ws.root_paths:
+        # If initial_members were provided, background scan stages remaining items as CANDIDATE without mutating explicit memberships
+        link_new = False if req.initial_members else req.link_discovered
+        auto_reg = False if req.initial_members else req.auto_register
+        scan_result = scan_workspace_roots(
             db,
             ws,
-            auto_register=req.auto_register,
-            link_new_resources=req.link_discovered,
+            auto_register=auto_reg,
+            link_new_resources=link_new,
         )
-        if ws.root_paths
-        else None
-    )
-    return {"workspace": _serialize_workspace_row(db, ws), "scan_result": scan_result}
+
+    db.commit()
+    db.refresh(ws)
+    return {
+        "workspace": _serialize_workspace_row(db, ws),
+        "scan_result": scan_result,
+        "initial_members_assigned": members_assigned_count,
+    }
 
 
 @router.patch("/workspaces/{workspace_id}")
@@ -514,6 +682,66 @@ def update_workspace(
     db.commit()
     db.refresh(ws)
     return {"status": "SUCCEEDED", "workspace": _serialize_workspace_row(db, ws), "gate": gate}
+
+
+@router.delete("/workspaces/{workspace_id}")
+def delete_workspace(
+    workspace_id: str,
+    confirmed: bool = Query(default=False),
+    cleanup_orphaned_resources: bool = Query(default=False),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """ADR-005, ADR-007 & ADR-050: Explicitly delete a workspace and its associations (CONFIRMED)."""
+    ws = db.query(Workspace).filter(Workspace.id == workspace_id).first()
+    if not ws:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+
+    deleted_name = ws.name
+    deleted_slug = ws.slug
+
+    gate = execute_controlled_action(
+        db=db,
+        action_name="workspace.delete",
+        workspace_id=ws.id,
+        params={"slug": ws.slug, "name": ws.name, "cleanup_orphaned": cleanup_orphaned_resources},
+        confirmed=confirmed,
+    )
+    if gate.get("status") != "SUCCEEDED":
+        return gate
+
+    # Find associated resource IDs before deleting associations
+    assocs = db.query(WorkspaceResource).filter(WorkspaceResource.workspace_id == ws.id).all()
+    resource_ids = [a.resource_id for a in assocs]
+
+    # Explicitly remove workspace resources and alerts associated with this workspace
+    db.query(WorkspaceResource).filter(WorkspaceResource.workspace_id == ws.id).delete(synchronize_session=False)
+    db.query(Alert).filter(Alert.workspace_id == ws.id).delete(synchronize_session=False)
+
+    # Delete workspace itself
+    db.delete(ws)
+    db.flush()
+
+    cleaned_resources_count = 0
+    if cleanup_orphaned_resources and resource_ids:
+        for rid in resource_ids:
+            other_assocs = db.query(WorkspaceResource).filter(WorkspaceResource.resource_id == rid).count()
+            if other_assocs == 0:
+                db.query(ResourceCurrentState).filter(ResourceCurrentState.resource_id == rid).delete(synchronize_session=False)
+                db.query(ResourceRelationship).filter(
+                    (ResourceRelationship.source_resource_id == rid) | (ResourceRelationship.target_resource_id == rid)
+                ).delete(synchronize_session=False)
+                res_obj = db.query(Resource).filter(Resource.id == rid).first()
+                if res_obj:
+                    db.delete(res_obj)
+                    cleaned_resources_count += 1
+
+    db.commit()
+    return {
+        "status": "SUCCEEDED",
+        "message": f"Workspace '{deleted_name}' ({deleted_slug}) deleted successfully.",
+        "cleaned_orphaned_resources": cleaned_resources_count,
+        "gate": gate,
+    }
 
 
 @router.get("/workspaces/{workspace_id}/resources")
@@ -2586,6 +2814,684 @@ def call_mcp_tool_endpoint(
         return execute_mcp_tool_call(db, req.tool_name, req.arguments)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+# --- Domain G: Autonomous Engineering Harness Governance (ADR-059 & ADR-060) ---
+
+# ===========================================================================
+# Phase H2.5-C & H2.5-D.1-A: Controlled Baseline Lifecycle Endpoints (ADR-059 & ADR-060)
+# ===========================================================================
+
+# Canonical operation-specific baseline permissions (H2.5-D.1-A & H2.5-D.1-A.3)
+PERMISSION_BASELINE_CANDIDATE_CREATE = "baseline:candidate:create"
+PERMISSION_BASELINE_PROMOTE = "baseline:promote"
+PERMISSION_BASELINE_DEACTIVATE = "baseline:deactivate"
+PERMISSION_BASELINE_LEGACY_DECOMMISSION = "baseline:legacy:decommission"
+
+# Canonical vocabulary of valid baseline permissions (Phase H2.5-D.1-A.3)
+VALID_BASELINE_PERMISSIONS: set[str] = {
+    PERMISSION_BASELINE_CANDIDATE_CREATE,
+    PERMISSION_BASELINE_PROMOTE,
+    PERMISSION_BASELINE_DEACTIVATE,
+    PERMISSION_BASELINE_LEGACY_DECOMMISSION,
+}
+
+# Restricted roles that are strictly prohibited from exercising baseline mutation permissions
+RESTRICTED_ROLES: set[str] = {"viewer", "guest"}
+
+# Canonical role-to-permission mapping enforcing explicit positive authorization (H2.5-D.1-A.3)
+ROLE_PERMISSIONS_CATALOG: dict[str, set[str]] = {
+    "operator": {
+        PERMISSION_BASELINE_CANDIDATE_CREATE,
+        PERMISSION_BASELINE_PROMOTE,
+        PERMISSION_BASELINE_DEACTIVATE,
+    },
+    "governance_officer": {
+        PERMISSION_BASELINE_CANDIDATE_CREATE,
+        PERMISSION_BASELINE_PROMOTE,
+        PERMISSION_BASELINE_DEACTIVATE,
+        PERMISSION_BASELINE_LEGACY_DECOMMISSION,
+    },
+    "lead_engineer": {
+        PERMISSION_BASELINE_CANDIDATE_CREATE,
+        PERMISSION_BASELINE_PROMOTE,
+    },
+    "promoter": {
+        PERMISSION_BASELINE_PROMOTE,
+    },
+    "deactivator": {
+        PERMISSION_BASELINE_DEACTIVATE,
+    },
+    "decommissioner": {
+        PERMISSION_BASELINE_LEGACY_DECOMMISSION,
+    },
+    "author": {
+        PERMISSION_BASELINE_CANDIDATE_CREATE,
+    },
+    "viewer": set(),
+    "guest": set(),
+}
+
+
+def get_current_user(request: Request) -> dict[str, Any]:
+    """
+    ADR-060: Authoritative authenticated principal context resolution.
+    Identity and authorization claims are extracted exclusively from request context
+    (request.state.user) as set and verified by upstream authentication middleware.
+    Client-controlled HTTP headers (e.g. X-Actor, X-Operator-Principal) and request body
+    parameters are strictly rejected and never used as fallback identity or authorization.
+    Requests without a verified authenticated principal fail closed with HTTP 401 Unauthorized.
+    """
+    user = getattr(request.state, "user", None)
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required: baseline governance operations require a verified authenticated operator principal."
+        )
+    if isinstance(user, dict):
+        return user
+    if isinstance(user, str) and user.strip():
+        # String user provides identity, but lacks role/permission claims (fails closed on authorization)
+        return {"username": user.strip()}
+
+    raise HTTPException(
+        status_code=403,
+        detail="Forbidden: malformed authorization claims structure in request context."
+    )
+
+
+def get_current_actor(request: Request) -> str:
+    """
+    ADR-060: Strict authenticated operator principal resolution.
+    Extracts authenticated principal identifier from request context (request.state.user).
+    """
+    user = getattr(request.state, "user", None)
+    if user:
+        if isinstance(user, dict):
+            principal = user.get("username") or user.get("id") or user.get("sub")
+            if principal and str(principal).strip():
+                return str(principal).strip()
+        elif isinstance(user, str) and user.strip():
+            return user.strip()
+
+    raise HTTPException(
+        status_code=401,
+        detail="Authentication required: baseline governance operations require a verified authenticated operator principal."
+    )
+
+
+def require_permissions(*required_permissions: str):
+    """
+    Phase H2.5-D.3 Stage C: Multi-permission positive authorization dependency factory.
+    Enforces fail-closed authorization contract requiring ALL specified permissions:
+    - Missing authenticated principal -> HTTP 401
+    - Explicit revocation (is_operator is False) -> HTTP 403
+    - Conflicting, ambiguous, or malformed role/roles claims -> HTTP 403
+    - Unknown role -> HTTP 403
+    - Restricted roles (viewer, guest) attempting mutation -> HTTP 403 (Hard deny)
+    - Bare permissions without governance role -> HTTP 403
+    - Unrecognized permission strings outside canonical vocabulary -> HTTP 403
+    - Explicit permissions exceeding role envelope -> HTTP 403
+    - Lacks any required permission -> HTTP 403
+    - Client headers -> Strictly ignored
+    """
+    def dependency(
+        user: dict[str, Any] = Depends(get_current_user),
+    ) -> str:
+        actor = user.get("username") or user.get("id") or user.get("sub")
+        if not actor or not str(actor).strip():
+            actor = "authenticated_operator"
+        else:
+            actor = str(actor).strip()
+
+        # 1. Explicit revocation check (takes precedence over all claims)
+        if user.get("is_operator") is False:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Forbidden: actor '{actor}' is explicitly not authorized as an operator."
+            )
+
+        # 2. Extract and normalize role claims from 'role' and 'roles'
+        raw_role = user.get("role")
+        raw_roles = user.get("roles")
+
+        role_set: set[str] | None = None
+        roles_set: set[str] | None = None
+
+        if raw_role is not None:
+            if isinstance(raw_role, str):
+                cleaned = raw_role.strip().lower()
+                if not cleaned:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Forbidden: malformed role structure."
+                    )
+                role_set = {cleaned}
+            elif isinstance(raw_role, (list, set, tuple)):
+                if not all(isinstance(r, str) and r.strip() for r in raw_role):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Forbidden: malformed role structure."
+                    )
+                role_set = {r.strip().lower() for r in raw_role}
+            else:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Forbidden: malformed role structure."
+                )
+
+        if raw_roles is not None:
+            if isinstance(raw_roles, str):
+                cleaned = raw_roles.strip().lower()
+                if not cleaned:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Forbidden: malformed role structure."
+                    )
+                roles_set = {cleaned}
+            elif isinstance(raw_roles, (list, set, tuple)):
+                if not all(isinstance(r, str) and r.strip() for r in raw_roles):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Forbidden: malformed role structure."
+                    )
+                roles_set = {r.strip().lower() for r in raw_roles}
+            else:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Forbidden: malformed role structure."
+                )
+
+        # Collision detection: if both 'role' and 'roles' are present, they must represent the identical set
+        if role_set is not None and roles_set is not None:
+            if role_set != roles_set:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Forbidden: conflicting 'role' and 'roles' claims in request context."
+                )
+            effective_roles = role_set
+        elif role_set is not None:
+            effective_roles = role_set
+        elif roles_set is not None:
+            effective_roles = roles_set
+        else:
+            effective_roles = None
+
+        # 3. Evaluate explicit permissions claim
+        raw_perms = user.get("permissions")
+        explicit_perms: set[str] | None = None
+
+        if raw_perms is not None:
+            if not isinstance(raw_perms, (list, set, tuple)):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Forbidden: malformed authorization claims in request context."
+                )
+            explicit_perms = set()
+            for p in raw_perms:
+                if not isinstance(p, str) or not p.strip():
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Forbidden: malformed authorization permission claim."
+                    )
+                perm_clean = p.strip()
+                if perm_clean not in VALID_BASELINE_PERMISSIONS:
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Forbidden: unrecognized baseline permission '{perm_clean}'."
+                    )
+                explicit_perms.add(perm_clean)
+
+        # 4. Fail-closed check: No role and no permissions
+        if effective_roles is None and explicit_perms is None:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Forbidden: actor '{actor}' has no assigned roles or permissions."
+            )
+
+        # 5. Bare permission check: Explicit permissions without a valid governance role fail closed
+        if effective_roles is None and explicit_perms is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="Forbidden: explicit permission claims require a valid governance role."
+            )
+
+        # At this point, effective_roles is guaranteed to be a non-empty set of strings.
+        # 6. Validate all roles against canonical catalog
+        for r in effective_roles:
+            if r not in ROLE_PERMISSIONS_CATALOG:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Forbidden: unknown role '{r}'."
+                )
+
+        # 7. Restricted-role hard deny check: viewer and guest can NEVER execute baseline mutations
+        restricted_present = effective_roles.intersection(RESTRICTED_ROLES)
+        if restricted_present:
+            restricted_str = ", ".join(sorted(restricted_present))
+            raise HTTPException(
+                status_code=403,
+                detail=f"Forbidden: restricted role(s) '{restricted_str}' cannot exercise baseline mutation permissions."
+            )
+
+        # 8. Compute allowable role envelope
+        role_envelope: set[str] = set()
+        for r in effective_roles:
+            role_envelope.update(ROLE_PERMISSIONS_CATALOG[r])
+
+        # 9. Explicit permission envelope containment: explicit permissions CANNOT expand role envelope
+        if explicit_perms is not None:
+            unauthorized_expansions = explicit_perms - role_envelope
+            if unauthorized_expansions:
+                unauth_str = ", ".join(sorted(unauthorized_expansions))
+                roles_str = ", ".join(sorted(effective_roles))
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Forbidden: explicit permission(s) '{unauth_str}' exceed allowable envelope for role(s) '{roles_str}'."
+                )
+
+        # Effective user permissions are the role envelope
+        user_permissions = role_envelope
+
+        # 10. Positive permission gate: Check all required permissions
+        for req_perm in required_permissions:
+            if req_perm not in user_permissions:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Forbidden: actor '{actor}' lacks required permission '{req_perm}'."
+                )
+
+        return actor
+
+    return dependency
+
+
+def require_permission(required_permission: str):
+    """Backwards compatibility alias forwarding single permission to require_permissions."""
+    return require_permissions(required_permission)
+
+
+get_candidate_operator = require_permission(PERMISSION_BASELINE_CANDIDATE_CREATE)
+get_promote_operator = require_permission(PERMISSION_BASELINE_PROMOTE)
+get_deactivate_operator = require_permission(PERMISSION_BASELINE_DEACTIVATE)
+get_authorized_operator = get_promote_operator  # Backwards compatibility alias
+get_transition_operator = require_permissions(
+    PERMISSION_BASELINE_LEGACY_DECOMMISSION,
+    PERMISSION_BASELINE_PROMOTE,
+)
+
+
+@router.get("/workspaces/{workspace_id}/harness/mapping")
+def get_harness_mapping_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """ADR-059: Read-only live relational graph mapping between child repositories and harness components."""
+    try:
+        return get_workspace_harness_mapping(db, workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/snapshot")
+def create_harness_snapshot_endpoint(
+    workspace_id: str,
+    req: HarnessSnapshotRequest | None = None,
+    actor: str = Depends(get_candidate_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """ADR-060: Create a deterministic candidate baseline snapshot of the harness relational graph."""
+    note = req.note if req else ""
+    try:
+        return create_harness_mapping_snapshot(db, workspace_id, actor=actor, note=note)
+    except BaselineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/blast-radius/{harness_resource_id}")
+def get_harness_blast_radius_endpoint(
+    workspace_id: str,
+    harness_resource_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """ADR-059: Upstream blast radius query for a specific harness component."""
+    try:
+        return query_harness_blast_radius(db, workspace_id, harness_resource_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/http-contracts")
+def get_harness_http_contracts_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.1-B: Read-only HTTP contract extraction and gateway drift comparison."""
+    try:
+        summary = audit_workspace_http_contracts(db, workspace_id)
+        return asdict(summary)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/db-contracts")
+def get_harness_db_contracts_endpoint(
+    workspace_id: str,
+    auto_probe_live: bool = True,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.2-B: Read-only database contract extraction and multi-source drift comparison."""
+    try:
+        report = audit_workspace_database_contracts(db, workspace_id, auto_probe_live=auto_probe_live)
+        if "error" in report and report.get("status") == "WORKSPACE_NOT_FOUND":
+            raise HTTPException(status_code=404, detail=report["error"])
+        return report
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/env-contracts")
+def get_harness_env_contracts_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.3-B: Read-only environment contract extraction and multi-source drift comparison."""
+    try:
+        report = audit_workspace_env_contracts(db, workspace_id)
+        if "error" in report and report.get("status") == "WORKSPACE_NOT_FOUND":
+            raise HTTPException(status_code=404, detail=report["error"])
+        return report
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/unified-drift")
+def get_harness_unified_drift_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.4-B: Stateless unified drift classification and cross-domain reconciliation."""
+    try:
+        report = audit_workspace_unified_drift(db, workspace_id)
+        return report
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+# ===========================================================================
+# Phase H2.5-C & H2.5-D.1-A: Controlled Baseline Lifecycle Endpoints (ADR-059 & ADR-060)
+# ===========================================================================
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/candidate")
+def create_candidate_baseline_endpoint(
+    workspace_id: str,
+    req: BaselineCandidateCreateRequest,
+    actor: str = Depends(get_candidate_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Generate an immutable candidate baseline snapshot with CCBH-1 hashing.
+    Status is strictly CANDIDATE and is_active is strictly False.
+    """
+    try:
+        candidate = create_candidate_baseline(
+            db=db,
+            workspace_id=workspace_id,
+            actor=actor,
+            anchor_resource_id=req.anchor_resource_id,
+            note=req.note,
+            drift_acceptance_records=[r.model_dump() for r in req.drift_acceptance_records],
+            evidence_acknowledgments=[a.model_dump() for a in req.evidence_acknowledgments],
+        )
+        return candidate
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/validate")
+def validate_candidate_baseline_endpoint(
+    workspace_id: str,
+    req: BaselineValidationRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Read-only candidate audit & gating evaluation against live evidence.
+    """
+    try:
+        report = validate_candidate_baseline(
+            db=db,
+            workspace_id=workspace_id,
+            candidate_id=req.candidate_id,
+            expected_evidence_digest=req.expected_evidence_digest,
+        )
+        return report
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/promote")
+def promote_candidate_baseline_endpoint(
+    workspace_id: str,
+    req: BaselinePromoteRequest,
+    actor: str = Depends(get_promote_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Atomically promote candidate baseline to active status under SQLite BEGIN IMMEDIATE write lock.
+    """
+    try:
+        promoted = promote_candidate_baseline(
+            db=db,
+            workspace_id=workspace_id,
+            candidate_id=req.candidate_id,
+            expected_evidence_digest=req.expected_evidence_digest,
+            expected_active_id=req.expected_active_id,
+            expected_active_revision=req.expected_active_revision,
+            actor=actor,
+            change_reason=req.change_reason,
+        )
+        return promoted
+    except BaselineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineGatingError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": str(exc),
+                "error_code": exc.error_code,
+                "gating_reasons": exc.gating_reasons,
+            }
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/baseline/active")
+def get_active_baseline_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Retrieve current active baseline for workspace.
+    """
+    try:
+        return get_active_baseline(db, workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/deactivate")
+def deactivate_active_baseline_endpoint(
+    workspace_id: str,
+    req: BaselineDeactivateRequest,
+    actor: str = Depends(get_deactivate_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Deactivate current active baseline.
+    """
+    try:
+        return deactivate_active_baseline(
+            db=db,
+            workspace_id=workspace_id,
+            actor=actor,
+            reason=req.reason,
+        )
+    except BaselineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/baseline/history")
+def get_baseline_history_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Retrieve complete baseline revision history and lifecycle events.
+    """
+    try:
+        return get_baseline_history(db, workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/transition-challenge")
+@router.post("/governance/baselines/transition-challenge")
+def issue_transition_challenge_endpoint(
+    req: TransitionChallengeRequest,
+    workspace_id: str | None = None,
+    actor: str = Depends(get_promote_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Phase H2.5-D.3 Stage C: Issue single-use challenge for atomic legacy-to-modern baseline transition.
+    Requires baseline promote permission.
+    """
+    eff_workspace_id = workspace_id or req.workspace_id
+    if not eff_workspace_id:
+        raise HTTPException(status_code=400, detail="workspace_id is required either in path or request body.")
+    try:
+        return issue_legacy_to_modern_transition_challenge(
+            db=db,
+            workspace_id=eff_workspace_id,
+            candidate_id=req.candidate_id,
+            expected_evidence_digest=req.expected_evidence_digest,
+            actor=actor,
+            anchor_resource_id=req.anchor_resource_id,
+        )
+    except BaselineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(exc), "error_code": exc.error_code, "detail": exc.detail},
+        )
+    except BaselineGatingError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": str(exc),
+                "error_code": exc.error_code,
+                "gating_reasons": exc.gating_reasons,
+            },
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/retire-legacy-and-promote-initial")
+@router.post("/workspaces/{workspace_id}/harness/baseline/transition/confirm")
+@router.post("/governance/baselines/retire-legacy-and-promote-initial")
+def retire_legacy_and_promote_initial_endpoint(
+    req: TransitionConfirmRequest,
+    workspace_id: str | None = None,
+    actor: str = Depends(get_transition_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Phase H2.5-D.3 Stage C: Atomically retire legacy H1 baseline and promote initial modern CCBH-1 baseline.
+    Requires dual permissions: baseline:legacy:decommission AND baseline:promote.
+    Guarantees 1-to-1 active baseline cardinality transition under SQLite BEGIN IMMEDIATE.
+    """
+    eff_workspace_id = workspace_id or req.workspace_id
+    if not eff_workspace_id:
+        raise HTTPException(status_code=400, detail="workspace_id is required either in path or request body.")
+    try:
+        return retire_legacy_and_promote_initial_baseline(
+            db=db,
+            workspace_id=eff_workspace_id,
+            candidate_id=req.candidate_id,
+            challenge_nonce=req.challenge_nonce,
+            target_digest=req.target_digest,
+            affirmation_statement=req.affirmation_statement,
+            expected_evidence_digest=req.expected_evidence_digest,
+            actor=actor,
+            anchor_resource_id=req.anchor_resource_id,
+            change_reason=req.change_reason,
+        )
+    except BaselineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(exc), "error_code": exc.error_code, "detail": exc.detail},
+        )
+    except BaselineGatingError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": str(exc),
+                "error_code": exc.error_code,
+                "gating_reasons": exc.gating_reasons,
+            },
+        )
+    except BaselineInternalError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/baseline/transition-status")
+@router.get("/workspaces/{workspace_id}/harness/baseline/transition/status")
+@router.get("/governance/baselines/transition-status")
+def get_transition_status_endpoint(
+    candidate_id: str = Query(..., description="ID of candidate baseline"),
+    expected_target_digest: str = Query(..., description="Target digest of the transition"),
+    workspace_id: str | None = None,
+    legacy_id: str | None = Query(None, description="Optional legacy baseline config ID"),
+    anchor_resource_id: str | None = Query(None, description="Optional anchor resource ID"),
+    actor: str = Depends(get_current_actor),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Phase H2.5-D.3 Stage C (R2 Status Inquiry): Read-only, side-effect-free status inquiry.
+    Returns one of: COMMITTED, NOT_COMMITTED, INDETERMINATE, INTEGRITY_ERROR.
+    Zero mutations; zero challenge creations or consumptions.
+    """
+    eff_workspace_id = workspace_id
+    if not eff_workspace_id:
+        raise HTTPException(status_code=400, detail="workspace_id is required either in path or query.")
+    try:
+        return get_transition_status(
+            db=db,
+            workspace_id=eff_workspace_id,
+            candidate_id=candidate_id,
+            expected_target_digest=expected_target_digest,
+            legacy_id=legacy_id,
+            anchor_resource_id=anchor_resource_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+
+
+
+
 
 
 
