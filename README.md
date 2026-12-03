@@ -98,7 +98,10 @@ backend/app/
     governance/         harness mapping, contract extractors, drift classifier,
                         baseline lifecycle (candidate → validate → promote)
 frontend/src/
-  App.tsx               shell, navigation and global state
+  App.tsx               global state, data loading and action handlers
+  shell/                header, sidebar, toast and app-level hooks
+                        (URL sync, auth, search, telemetry SSE, shortcuts)
+  views/                Overview, Registry, Resource Detail, Audit pages
   lib/api.ts            REST helpers and fetch-based SSE (sends the token)
   components/           one panel per domain
 document/               blueprint, ADRs, technical spec, roadmap, phase reports
