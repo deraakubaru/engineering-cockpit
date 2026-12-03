@@ -9,6 +9,30 @@
 
 ---
 
+## 0. Status Terkini (per 3 Desember 2026)
+
+Bagian di bawah (Section 1–3) adalah rencana awal tanggal 10 November 2026. Kondisi sebenarnya sekarang:
+
+| Track | Isi | Status |
+|---|---|---|
+| Phase 1–5 | Workspace & registry, Git & graph, runtime & live log, quality center, AI agent sessions | **Selesai** (lihat `PHASE_1..5_IMPLEMENTATION_REPORT.md`) |
+| Phase B | Hardening TD-B01/TD-B02 + regression suite | **Selesai** (12 Nov) |
+| Phase C (C0–C3) | Workflow terintegrasi: scoping per workspace, Pre-Flight runner, evidence sesi, E2E test | **Selesai** (12 Nov) |
+| Phase H1–H2.4 (Domain G) | Harness mapping, extractor HTTP/DB/env, unified drift classifier | **Selesai** (18 Nov) |
+| Phase H2.5 (Domain G) | Baseline lifecycle (candidate → validate → promote → deactivate), local auth adapter, RBAC, legacy decommission | **Selesai di backend**. Belum ada UI untuk baseline/harness |
+| Audit 1–3 Des | Token wajib untuk semua mutasi, guard `Host`, validasi path & git ref, RBAC config ditegakkan, route decommission ditambahkan, log butuh token | **Selesai** (branch `phase-h2-5-governance-and-auth`) |
+| Phase 6 | Team readiness & multi-user | Belum dimulai |
+
+**Pekerjaan terbuka:**
+- UI frontend untuk harness mapping & baseline lifecycle (API sudah ada, frontend belum memakainya).
+- Migrasi skema database (belum ada Alembic; tabel dibuat lewat `create_all`).
+- Memecah file besar: `router.py` (±3,6 rb baris), `baseline_service.py` (±3,1 rb), `App.tsx` (±2,1 rb).
+- Tes untuk modul yang belum punya tes langsung: `monitoring`, `logs`, `sessions`, `backup_manager`, `mcp_server`.
+
+> Catatan: laporan `PHASE_*` adalah catatan historis. Bila laporan dan kode berbeda, kode dan tesnya yang berlaku (contoh: laporan D2.3.15 menyatakan RBAC config sudah ditegakkan padahal baru diimplementasikan pada audit 3 Des).
+
+---
+
 ## 1. Executive Summary & Planning Readiness
 
 Berdasarkan penggabungan **Master Project Walkthrough (`firstofall.html`)**, **Product Vision (`Blueprint v0.1`)**, **Canonical ADR Register (`ADR-001` s/d `ADR-056`)**, dan **Technical Specification (`Technical_Spec_v0.1.md`)**, berikut adalah posisi kesiapan proyek saat ini:
@@ -21,7 +45,7 @@ Berdasarkan penggabungan **Master Project Walkthrough (`firstofall.html`)**, **P
 | **Stage 4 — Technical Architecture & DB Schema** | `document/Technical_Spec_v0.1.md` | **COMPLETED** |
 | **Stage 5 — Implementation Roadmap** | `document/ROADMAP_v0.1.md` *(Dokumen Ini)* | **COMPLETED** |
 | **Stage 6 — Environment Assessment (`C:\laragon\www\`)** | Audit 13 Git Repos, 2 NTFS Junctions, `local-sandbox`, Split PHP Binary | **COMPLETED** |
-| **Stage 7 — Progressive Implementation & Validation** | Eksekusi Fase 1 s/d Fase 6 | **READY TO START** |
+| **Stage 7 — Progressive Implementation & Validation** | Eksekusi Fase 1 s/d Fase 6 | **IN PROGRESS** (Fase 1–5 selesai; lihat Section 0) |
 
 ---
 
@@ -59,7 +83,7 @@ flowchart TD
 
 ---
 
-### Phase 1 — Core Workspace Engine, Global Registry & Engineering Overview (`NEXT — MVP FOUNDATION`)
+### Phase 1 — Core Workspace Engine, Global Registry & Engineering Overview (`COMPLETED`)
 - **Tujuan Utama:** Membangun mesin inti Engineering Cockpit dan antarmuka dasbor sehingga seluruh 13+ repository dan infrastruktur di `C:\laragon\www\` dapat dipindai secara aman, diregistrasikan ke dalam *Global Resource Registry*, dan dipantau dari satu tempat.
 - **ADR yang Diaktifkan:** `ADR-001` s/d `ADR-014`, `ADR-016`, `ADR-019`, `ADR-026`, `ADR-027`, `ADR-034`, `ADR-038`, `ADR-044`, `ADR-047`, `ADR-048`, `ADR-054` s/d `ADR-056`.
 - **Fitur & Cakupan Pekerjaan:**
@@ -83,7 +107,7 @@ flowchart TD
 
 ---
 
-### Phase 2 — Git Intelligence, Relationship Graph & System Observability
+### Phase 2 — Git Intelligence, Relationship Graph & System Observability (`COMPLETED`)
 - **Tujuan Utama:** Memberikan visibilitas mendalam terhadap kondisi Git lintas-repository (branch, file berubah, diff antar-branch, riwayat commit), memetakan hubungan ketergantungan antar-resource (*Relationship Graph*), serta menyalakan *Hybrid Monitoring & Alert Inbox*.
 - **ADR yang Diaktifkan:** `ADR-015`, `ADR-017`, `ADR-018`, `ADR-020`, `ADR-028`, `ADR-039`, `ADR-046`.
 - **Fitur & Cakupan Pekerjaan:**
@@ -106,7 +130,7 @@ flowchart TD
 
 ---
 
-### Phase 3 — Runtime & Environment Management + Live Log Observability
+### Phase 3 — Runtime & Environment Management + Live Log Observability (`COMPLETED`)
 - **Tujuan Utama:** Mengendalikan service development (start, stop, restart dengan satu klik), membungkus infrastruktur [`local-sandbox`](file:///c:/laragon/www/local-sandbox/README.md) yang sudah ada, memonitor port & PID, serta mengumpulkan live log di satu layar.
 - **ADR yang Diaktifkan:** `ADR-021`, `ADR-022`, `ADR-029`, `ADR-031`, `ADR-035`, `ADR-049`, `ADR-050`, `ADR-052 (Foundation)`.
 - **Fitur & Cakupan Pekerjaan:**
@@ -126,7 +150,7 @@ flowchart TD
 
 ---
 
-### Phase 4 — Quality, Testing & Validation Center
+### Phase 4 — Quality, Testing & Validation Center (`COMPLETED`)
 - **Tujuan Utama:** Mengorkestrasi eksekusi pengujian dan validasi kualitas kode lintas repository dengan memanfaatkan aset pengujian yang sudah ada di workspace.
 - **ADR yang Diaktifkan:** `ADR-030`, `ADR-036`, `ADR-037`.
 - **Fitur & Cakupan Pekerjaan:**
@@ -142,7 +166,7 @@ flowchart TD
 
 ---
 
-### Phase 5 — AI Agent Integration, Engineering Sessions & Knowledge Base
+### Phase 5 — AI Agent Integration, Engineering Sessions & Knowledge Base (`COMPLETED`)
 - **Tujuan Utama:** Menjadikan Engineering Cockpit sebagai pusat koordinasi konteks antara engineer dan AI coding agent (khususnya **Antigravity**, Claude Code, dan Cursor), serta mengikat seluruh aktivitas ke dalam **Engineering Sessions**.
 - **ADR yang Diaktifkan:** `ADR-032`, `ADR-033`.
 - **Fitur & Cakupan Pekerjaan:**
