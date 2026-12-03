@@ -2518,7 +2518,22 @@ def list_log_sources_endpoint(
     return discover_log_sources(db, workspace_id=workspace_id)
 
 
-@router.get("/logs/tail")
+def require_token_operator(request: Request) -> dict[str, Any]:
+    """Require a principal authenticated with the local Bearer token.
+
+    Log content is the most sensitive read surface (redaction only catches known secret
+    shapes), so the tokenless loopback viewer may list log sources but not read them.
+    """
+    user = getattr(request.state, "user", None)
+    if not isinstance(user, dict) or user.get("is_operator") is not True:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required: reading log content requires the local operator Bearer token.",
+        )
+    return user
+
+
+@router.get("/logs/tail", dependencies=[Depends(require_token_operator)])
 def get_log_tail_endpoint(
     source_id: str = Query(...),
     max_lines: int = Query(default=150, ge=10, le=1000),
@@ -2538,7 +2553,7 @@ def get_log_tail_endpoint(
     )
 
 
-@router.get("/stream/logs")
+@router.get("/stream/logs", dependencies=[Depends(require_token_operator)])
 async def stream_realtime_logs(
     source_id: str = Query(...),
     max_lines: int = Query(default=80, ge=10, le=300),

@@ -52,6 +52,19 @@ def test_get_without_token_still_allowed_as_viewer(client: TestClient) -> None:
     assert anon.get("/api/v1/workspaces").status_code == 200
 
 
+@pytest.mark.parametrize("path", ["/api/v1/logs/tail?source_id=x", "/api/v1/stream/logs?source_id=x"])
+def test_log_content_requires_token(client: TestClient, path: str) -> None:
+    anon = TestClient(app)
+    assert anon.get(path).status_code == 401
+    # Listing sources (names/paths only) stays open to the loopback viewer.
+    assert anon.get("/api/v1/logs/sources").status_code == 200
+
+
+def test_log_tail_allowed_with_token(client: TestClient) -> None:
+    resp = client.get("/api/v1/logs/tail?source_id=unknown:nothing")
+    assert resp.status_code == 200
+
+
 @pytest.mark.parametrize("base_url", ["http://evil.example:8765", "http://rebind.attacker.test"])
 def test_foreign_host_header_rejected(client: TestClient, base_url: str) -> None:
     rebound = TestClient(app, base_url=base_url)

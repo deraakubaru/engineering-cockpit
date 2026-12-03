@@ -29,7 +29,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { apiGet, apiPost, getStoredAuthToken } from './lib/api';
+import { API_BASE, apiGet, apiPost, getStoredAuthToken } from './lib/api';
 import { OperatorAuthModal } from './components/OperatorAuthModal';
 import { GitDiffViewer } from './components/GitDiffViewer';
 import { ImpactGraphPanel } from './components/ImpactGraphPanel';
@@ -301,7 +301,7 @@ export default function App() {
   useEffect(() => {
     let es: EventSource | null = null;
     try {
-      es = new EventSource('http://127.0.0.1:8765/api/v1/stream/events');
+      es = new EventSource(`${API_BASE}/stream/events`);
       es.onopen = () => setSseConnected(true);
       es.onmessage = (evt) => {
         setSseConnected(true);
