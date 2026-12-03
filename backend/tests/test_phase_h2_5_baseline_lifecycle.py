@@ -2515,7 +2515,7 @@ def test_wpa_router_forwards_both_occ_fields(mock_audit_drift, seeded_db):
         assert resp_c.status_code == 200
         cand_id = resp_c.json()["candidate_id"]
 
-        with patch("app.api.v1.router.promote_candidate_baseline") as mock_promote:
+        with patch("app.api.v1.routes.governance.promote_candidate_baseline") as mock_promote:
             mock_promote.return_value = {
                 "baseline_id": cand_id,
                 "workspace_id": ws_id,

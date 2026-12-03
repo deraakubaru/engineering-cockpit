@@ -26,7 +26,7 @@ Bagian di bawah (Section 1–3) adalah rencana awal tanggal 10 November 2026. Ko
 **Pekerjaan terbuka:**
 - UI frontend untuk harness mapping & baseline lifecycle (API sudah ada, frontend belum memakainya).
 - ~~Migrasi skema database~~ (selesai 3 Des: Alembic, baseline `0001`).
-- Memecah file besar: `router.py` (±3,6 rb baris), `baseline_service.py` (±3,1 rb), `App.tsx` (±2,1 rb).
+- Memecah file besar: ~~`router.py`~~ (selesai 3 Des: 13 modul di `api/v1/routes/`), `baseline_service.py` (±3,1 rb), `App.tsx` (±2,1 rb).
 - Tes untuk modul yang belum punya tes langsung: `monitoring`, `logs`, `sessions`, `backup_manager`, `mcp_server`.
 
 > Catatan: laporan `PHASE_*` adalah catatan historis. Bila laporan dan kode berbeda, kode dan tesnya yang berlaku (contoh: laporan D2.3.15 menyatakan RBAC config sudah ditegakkan padahal baru diimplementasikan pada audit 3 Des).

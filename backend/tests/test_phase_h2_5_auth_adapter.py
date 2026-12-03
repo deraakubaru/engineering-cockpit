@@ -693,7 +693,7 @@ def test_sec_h25_09_validate_endpoint_remains_readonly(isolated_db_and_client):
     """
     client: TestClient = isolated_db_and_client["client"]
     # Mock validate_candidate_baseline to confirm reaching router handler without Bearer token
-    with patch("app.api.v1.router.validate_candidate_baseline") as mock_val:
+    with patch("app.api.v1.routes.governance.validate_candidate_baseline") as mock_val:
         mock_val.return_value = {"overall_verdict": "VERIFIED", "findings": []}
         resp = client.post(
             "/api/v1/workspaces/ws-test-auth/harness/baseline/validate",

@@ -1,0 +1,487 @@
+"""Harness mapping, contract audits and the baseline lifecycle (Domain G, H1–H2.5)."""
+
+from dataclasses import asdict
+from typing import Any
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from app.db.session import get_db
+from app.domains.governance.harness_mapper import (
+    BaselineBusyError,
+    create_harness_mapping_snapshot,
+    get_workspace_harness_mapping,
+    query_harness_blast_radius,
+)
+from app.domains.governance.extractors.http_extractor import audit_workspace_http_contracts
+from app.domains.governance.extractors.db_extractor import audit_workspace_database_contracts
+from app.domains.governance.extractors.env_extractor import audit_workspace_env_contracts
+from app.domains.governance.classifier.unified_classifier import audit_workspace_unified_drift
+from app.domains.governance.baseline_service import (
+    create_candidate_baseline,
+    validate_candidate_baseline,
+    promote_candidate_baseline,
+    deactivate_active_baseline,
+    get_active_baseline,
+    get_baseline_history,
+    issue_legacy_to_modern_transition_challenge,
+    retire_legacy_and_promote_initial_baseline,
+    get_transition_status,
+    preview_legacy_decommission,
+    issue_legacy_decommission_challenge,
+    confirm_legacy_decommission,
+    BaselineConflictError,
+    BaselineInternalError,
+    BaselineBusyError as LifecycleBusyError,
+    BaselineGatingError,
+)
+from app.domains.governance.baseline_schemas import (
+    BaselineCandidateCreateRequest,
+    BaselineValidationRequest,
+    BaselinePromoteRequest,
+    BaselineDeactivateRequest,
+    TransitionChallengeRequest,
+    TransitionConfirmRequest,
+    LegacyDecommissionConfirmRequest,
+)
+
+
+from app.api.v1.schemas import (
+    HarnessSnapshotRequest,
+)
+from app.api.v1.permissions import (
+    baseline_conflict_to_http,
+    get_candidate_operator,
+    get_current_actor,
+    get_deactivate_operator,
+    get_decommission_operator,
+    get_promote_operator,
+    get_transition_operator,
+)
+
+router = APIRouter()
+
+@router.get("/workspaces/{workspace_id}/harness/mapping")
+def get_harness_mapping_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """ADR-059: Read-only live relational graph mapping between child repositories and harness components."""
+    try:
+        return get_workspace_harness_mapping(db, workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/snapshot")
+def create_harness_snapshot_endpoint(
+    workspace_id: str,
+    req: HarnessSnapshotRequest | None = None,
+    actor: str = Depends(get_candidate_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """ADR-060: Create a deterministic candidate baseline snapshot of the harness relational graph."""
+    note = req.note if req else ""
+    try:
+        return create_harness_mapping_snapshot(db, workspace_id, actor=actor, note=note)
+    except BaselineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/blast-radius/{harness_resource_id}")
+def get_harness_blast_radius_endpoint(
+    workspace_id: str,
+    harness_resource_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """ADR-059: Upstream blast radius query for a specific harness component."""
+    try:
+        return query_harness_blast_radius(db, workspace_id, harness_resource_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/http-contracts")
+def get_harness_http_contracts_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.1-B: Read-only HTTP contract extraction and gateway drift comparison."""
+    try:
+        summary = audit_workspace_http_contracts(db, workspace_id)
+        return asdict(summary)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/db-contracts")
+def get_harness_db_contracts_endpoint(
+    workspace_id: str,
+    auto_probe_live: bool = True,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.2-B: Read-only database contract extraction and multi-source drift comparison."""
+    try:
+        report = audit_workspace_database_contracts(db, workspace_id, auto_probe_live=auto_probe_live)
+        if "error" in report and report.get("status") == "WORKSPACE_NOT_FOUND":
+            raise HTTPException(status_code=404, detail=report["error"])
+        return report
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/env-contracts")
+def get_harness_env_contracts_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.3-B: Read-only environment contract extraction and multi-source drift comparison."""
+    try:
+        report = audit_workspace_env_contracts(db, workspace_id)
+        if "error" in report and report.get("status") == "WORKSPACE_NOT_FOUND":
+            raise HTTPException(status_code=404, detail=report["error"])
+        return report
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/unified-drift")
+def get_harness_unified_drift_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.4-B: Stateless unified drift classification and cross-domain reconciliation."""
+    try:
+        report = audit_workspace_unified_drift(db, workspace_id)
+        return report
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+# ===========================================================================
+# Phase H2.5-C & H2.5-D.1-A: Controlled Baseline Lifecycle Endpoints (ADR-059 & ADR-060)
+# ===========================================================================
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/candidate")
+def create_candidate_baseline_endpoint(
+    workspace_id: str,
+    req: BaselineCandidateCreateRequest,
+    actor: str = Depends(get_candidate_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Generate an immutable candidate baseline snapshot with CCBH-1 hashing.
+    Status is strictly CANDIDATE and is_active is strictly False.
+    """
+    try:
+        candidate = create_candidate_baseline(
+            db=db,
+            workspace_id=workspace_id,
+            actor=actor,
+            anchor_resource_id=req.anchor_resource_id,
+            note=req.note,
+            drift_acceptance_records=[r.model_dump() for r in req.drift_acceptance_records],
+            evidence_acknowledgments=[a.model_dump() for a in req.evidence_acknowledgments],
+        )
+        return candidate
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/validate")
+def validate_candidate_baseline_endpoint(
+    workspace_id: str,
+    req: BaselineValidationRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Read-only candidate audit & gating evaluation against live evidence.
+    """
+    try:
+        report = validate_candidate_baseline(
+            db=db,
+            workspace_id=workspace_id,
+            candidate_id=req.candidate_id,
+            expected_evidence_digest=req.expected_evidence_digest,
+        )
+        return report
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/promote")
+def promote_candidate_baseline_endpoint(
+    workspace_id: str,
+    req: BaselinePromoteRequest,
+    actor: str = Depends(get_promote_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Atomically promote candidate baseline to active status under SQLite BEGIN IMMEDIATE write lock.
+    """
+    try:
+        promoted = promote_candidate_baseline(
+            db=db,
+            workspace_id=workspace_id,
+            candidate_id=req.candidate_id,
+            expected_evidence_digest=req.expected_evidence_digest,
+            expected_active_id=req.expected_active_id,
+            expected_active_revision=req.expected_active_revision,
+            actor=actor,
+            change_reason=req.change_reason,
+        )
+        return promoted
+    except BaselineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineGatingError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": str(exc),
+                "error_code": exc.error_code,
+                "gating_reasons": exc.gating_reasons,
+            }
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/baseline/active")
+def get_active_baseline_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Retrieve current active baseline for workspace.
+    """
+    try:
+        return get_active_baseline(db, workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/deactivate")
+def deactivate_active_baseline_endpoint(
+    workspace_id: str,
+    req: BaselineDeactivateRequest,
+    actor: str = Depends(get_deactivate_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Deactivate current active baseline.
+    """
+    try:
+        return deactivate_active_baseline(
+            db=db,
+            workspace_id=workspace_id,
+            actor=actor,
+            reason=req.reason,
+        )
+    except BaselineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/baseline/history")
+def get_baseline_history_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    H2.5-C: Retrieve complete baseline revision history and lifecycle events.
+    """
+    try:
+        return get_baseline_history(db, workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/transition-challenge")
+@router.post("/governance/baselines/transition-challenge")
+def issue_transition_challenge_endpoint(
+    req: TransitionChallengeRequest,
+    workspace_id: str | None = None,
+    actor: str = Depends(get_promote_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Phase H2.5-D.3 Stage C: Issue single-use challenge for atomic legacy-to-modern baseline transition.
+    Requires baseline promote permission.
+    """
+    eff_workspace_id = workspace_id or req.workspace_id
+    if not eff_workspace_id:
+        raise HTTPException(status_code=400, detail="workspace_id is required either in path or request body.")
+    try:
+        return issue_legacy_to_modern_transition_challenge(
+            db=db,
+            workspace_id=eff_workspace_id,
+            candidate_id=req.candidate_id,
+            expected_evidence_digest=req.expected_evidence_digest,
+            actor=actor,
+            anchor_resource_id=req.anchor_resource_id,
+        )
+    except BaselineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(exc), "error_code": exc.error_code, "detail": exc.detail},
+        )
+    except BaselineGatingError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": str(exc),
+                "error_code": exc.error_code,
+                "gating_reasons": exc.gating_reasons,
+            },
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/baseline/legacy/decommission/preview")
+def preview_legacy_decommission_endpoint(
+    workspace_id: str,
+    anchor_resource_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.5-D.2.3.13: Side-effect-free preview of legacy H1 baseline decommission eligibility."""
+    try:
+        return preview_legacy_decommission(db, workspace_id, anchor_resource_id=anchor_resource_id)
+    except BaselineConflictError as exc:
+        raise baseline_conflict_to_http(exc)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/legacy/decommission/challenge")
+def issue_legacy_decommission_challenge_endpoint(
+    workspace_id: str,
+    anchor_resource_id: str | None = Query(default=None),
+    actor: str = Depends(get_decommission_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.5-D.2.3.13: Issue a single-use challenge for legacy decommission (baseline:legacy:decommission)."""
+    try:
+        return issue_legacy_decommission_challenge(
+            db, workspace_id, actor=actor, anchor_resource_id=anchor_resource_id
+        )
+    except BaselineConflictError as exc:
+        raise baseline_conflict_to_http(exc)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/legacy/decommission/confirm")
+def confirm_legacy_decommission_endpoint(
+    workspace_id: str,
+    req: LegacyDecommissionConfirmRequest,
+    anchor_resource_id: str | None = Query(default=None),
+    actor: str = Depends(get_decommission_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.5-D.2.3.13: Consume the challenge and permanently decommission the legacy H1 baseline."""
+    try:
+        return confirm_legacy_decommission(
+            db,
+            workspace_id,
+            nonce=req.challenge_nonce,
+            target_digest=req.target_digest,
+            affirmation=req.affirmation_statement,
+            actor=actor,
+            anchor_resource_id=anchor_resource_id,
+        )
+    except LifecycleBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineConflictError as exc:
+        raise baseline_conflict_to_http(exc)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/retire-legacy-and-promote-initial")
+@router.post("/workspaces/{workspace_id}/harness/baseline/transition/confirm")
+@router.post("/governance/baselines/retire-legacy-and-promote-initial")
+def retire_legacy_and_promote_initial_endpoint(
+    req: TransitionConfirmRequest,
+    workspace_id: str | None = None,
+    actor: str = Depends(get_transition_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Phase H2.5-D.3 Stage C: Atomically retire legacy H1 baseline and promote initial modern CCBH-1 baseline.
+    Requires dual permissions: baseline:legacy:decommission AND baseline:promote.
+    Guarantees 1-to-1 active baseline cardinality transition under SQLite BEGIN IMMEDIATE.
+    """
+    eff_workspace_id = workspace_id or req.workspace_id
+    if not eff_workspace_id:
+        raise HTTPException(status_code=400, detail="workspace_id is required either in path or request body.")
+    try:
+        return retire_legacy_and_promote_initial_baseline(
+            db=db,
+            workspace_id=eff_workspace_id,
+            candidate_id=req.candidate_id,
+            challenge_nonce=req.challenge_nonce,
+            target_digest=req.target_digest,
+            affirmation_statement=req.affirmation_statement,
+            expected_evidence_digest=req.expected_evidence_digest,
+            actor=actor,
+            anchor_resource_id=req.anchor_resource_id,
+            change_reason=req.change_reason,
+        )
+    except BaselineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(exc), "error_code": exc.error_code, "detail": exc.detail},
+        )
+    except BaselineGatingError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": str(exc),
+                "error_code": exc.error_code,
+                "gating_reasons": exc.gating_reasons,
+            },
+        )
+    except BaselineInternalError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/baseline/transition-status")
+@router.get("/workspaces/{workspace_id}/harness/baseline/transition/status")
+@router.get("/governance/baselines/transition-status")
+def get_transition_status_endpoint(
+    candidate_id: str = Query(..., description="ID of candidate baseline"),
+    expected_target_digest: str = Query(..., description="Target digest of the transition"),
+    workspace_id: str | None = None,
+    legacy_id: str | None = Query(None, description="Optional legacy baseline config ID"),
+    anchor_resource_id: str | None = Query(None, description="Optional anchor resource ID"),
+    actor: str = Depends(get_current_actor),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Phase H2.5-D.3 Stage C (R2 Status Inquiry): Read-only, side-effect-free status inquiry.
+    Returns one of: COMMITTED, NOT_COMMITTED, INDETERMINATE, INTEGRITY_ERROR.
+    Zero mutations; zero challenge creations or consumptions.
+    """
+    eff_workspace_id = workspace_id
+    if not eff_workspace_id:
+        raise HTTPException(status_code=400, detail="workspace_id is required either in path or query.")
+    try:
+        return get_transition_status(
+            db=db,
+            workspace_id=eff_workspace_id,
+            candidate_id=candidate_id,
+            expected_target_digest=expected_target_digest,
+            legacy_id=legacy_id,
+            anchor_resource_id=anchor_resource_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))

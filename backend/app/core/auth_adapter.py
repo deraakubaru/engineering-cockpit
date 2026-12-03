@@ -28,7 +28,7 @@ from typing import Any, BinaryIO, Set
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.config import settings
-from app.api.v1.router import ROLE_PERMISSIONS_CATALOG, RESTRICTED_ROLES
+from app.api.v1.permissions import ROLE_PERMISSIONS_CATALOG, RESTRICTED_ROLES
 
 logger = logging.getLogger(__name__)
 
@@ -669,7 +669,7 @@ class LocalAuthMiddleware:
                     return
 
             # Check for FastAPI dependency overrides in testing
-            from app.api.v1.router import get_current_user
+            from app.api.v1.permissions import get_current_user
             from app.main import app as main_app
             if main_app.dependency_overrides.get(get_current_user):
                 override_fn = main_app.dependency_overrides[get_current_user]

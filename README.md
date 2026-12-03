@@ -81,7 +81,11 @@ use `TestClient(app)` without headers to test anonymous access.
 backend/app/
   main.py               app factory, middleware, lifespan (scheduler, worker lock)
   cli.py                `python -m app.cli ...`
-  api/v1/router.py      all REST + SSE endpoints and the RBAC permission catalog
+  api/v1/
+    router.py           mounts every route module under /api/v1 (in a fixed order)
+    routes/<domain>.py  endpoints per domain: workspaces, runtime, logs, governance, ...
+    permissions.py      principal resolution and the RBAC permission catalog
+    schemas.py          request bodies
   core/                 config, auth middleware (auth_adapter.py), action risk policy
   adapters/             git, process and host wrappers (read-only git, no shell=True)
   db/                   SQLAlchemy models, session, and startup migrations (migrate.py)
