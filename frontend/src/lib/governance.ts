@@ -203,6 +203,50 @@ export interface DecommissionChallenge {
   required_statement: string;
 }
 
+// ---------------------------------------------------------------------------
+// Drift review (acceptance records & evidence acknowledgments, built server-side)
+// ---------------------------------------------------------------------------
+
+export interface ReviewScope {
+  scope_key: string;
+  domain: 'HTTP' | 'DATABASE' | 'ENVIRONMENT' | 'COMPOSITE';
+  classification_code: string;
+  findings_count: number;
+  urn_set_digest: string;
+  resources: string[];
+  samples: { title: string | null; resource: string | null; severity: string }[];
+  allowed_limitation_categories?: string[];
+}
+
+export interface ReviewPlan {
+  evidence_digest: string;
+  hard_blockers: string[];
+  acceptance_scopes: ReviewScope[];
+  acknowledgment_scopes: ReviewScope[];
+  audit_timestamp: string;
+}
+
+/** Pins a decision to the scope as reviewed; the server rejects it if the scope changed. */
+type ScopePin = Pick<ReviewScope, 'domain' | 'classification_code' | 'findings_count' | 'urn_set_digest'>;
+
+export interface AcceptanceDecision extends ScopePin {
+  rationale: string;
+  expires_at: string;
+}
+
+export interface AcknowledgmentDecision extends ScopePin {
+  limitation_category: string;
+  rationale: string;
+  expires_at?: string | null;
+}
+
+export const pinScope = (s: ReviewScope): ScopePin => ({
+  domain: s.domain,
+  classification_code: s.classification_code,
+  findings_count: s.findings_count,
+  urn_set_digest: s.urn_set_digest,
+});
+
 /** Candidates must be promoted within this many seconds of capture (backend gating rule). */
 export const CANDIDATE_PROMOTION_WINDOW_SEC = 3600;
 
@@ -218,6 +262,11 @@ export const governanceApi = {
   history: (id: string) => apiGet<BaselineHistory>(`${ws(id)}/baseline/history`),
   createCandidate: (id: string, note: string) =>
     apiPost<CandidateBaseline>(`${ws(id)}/baseline/candidate`, { note }),
+  reviewPlan: (id: string) => apiGet<ReviewPlan>(`${ws(id)}/baseline/review-plan`),
+  createReviewedCandidate: (
+    id: string,
+    body: { note: string; acceptances: AcceptanceDecision[]; acknowledgments: AcknowledgmentDecision[] },
+  ) => apiPost<CandidateBaseline>(`${ws(id)}/baseline/candidate-with-review`, body),
   validate: (id: string, candidateId: string) =>
     apiPost<ValidationReport>(`${ws(id)}/baseline/validate`, { candidate_id: candidateId }),
   /** OCC fields come from the validation report the operator just reviewed. */

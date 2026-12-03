@@ -742,9 +742,12 @@ def create_candidate_baseline(
     note: str = "",
     drift_acceptance_records: list[dict[str, Any]] | None = None,
     evidence_acknowledgments: list[dict[str, Any]] | None = None,
+    live_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Generate an immutable candidate baseline snapshot (CCBH-1).
+    `live_report` lets a caller that already built review records from a unified drift
+    report freeze that same report (and evidence digest) instead of re-auditing.
     Status is strictly CANDIDATE and is_active is strictly False.
     Serialized under _PROMOTION_CONCURRENCY_LOCK.
     """
@@ -834,7 +837,7 @@ def create_candidate_baseline(
         ]
 
         # 3. Audit live multi-domain contracts and evidence
-        drift_report = audit_workspace_unified_drift(db, workspace_id)
+        drift_report = live_report if live_report is not None else audit_workspace_unified_drift(db, workspace_id)
         unified_evidence_digest = drift_report["unified_evidence_digest"]
         domain_evidence_hashes = {
             domain: details.get("evidence_hash", "")

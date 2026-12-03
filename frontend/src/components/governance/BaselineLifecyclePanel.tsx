@@ -11,6 +11,7 @@ import {
   type ValidationReport,
 } from '../../lib/governance';
 import { RiskConfirmationModal, type RiskConfirmRequest } from '../RiskConfirmationModal';
+import { DriftReviewPanel } from './DriftReviewPanel';
 import type { ShowToast } from '../../shell/types';
 
 /** Backend timestamps are UTC; some are serialized without an offset. */
@@ -340,7 +341,7 @@ export const BaselineLifecyclePanel: React.FC<BaselineLifecyclePanelProps> = ({
         </div>
       ) : (
         /* Modern lifecycle */
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
           <div className="p-4 rounded-xl border border-slate-800 bg-slate-900/60 space-y-3">
             <div className="text-xs font-semibold text-slate-200">1. Capture a candidate</div>
             <p className="text-[11px] text-slate-400">
@@ -361,6 +362,21 @@ export const BaselineLifecyclePanel: React.FC<BaselineLifecyclePanelProps> = ({
               >
                 {busy === 'create' ? 'Capturing…' : 'Capture candidate'}
               </button>
+            </div>
+            <div className="pt-2 border-t border-slate-800 space-y-2">
+              <p className="text-[11px] text-slate-400">
+                Drift with confirmed HIGH or unverified findings blocks promotion until each scope is accepted or
+                acknowledged. Review it here to capture a candidate that carries those decisions.
+              </p>
+              <DriftReviewPanel
+                workspaceId={workspaceId}
+                canMutate={!needsToken}
+                onCaptured={async (c) => {
+                  selectCandidate({ id: c.candidate_id, revision: c.revision_number, capturedAt: c.captured_at });
+                  showToast(`Reviewed candidate #${c.revision_number} captured.`, 'info');
+                  await onChanged();
+                }}
+              />
             </div>
             {openCandidates.length > 0 && (
               <div className="space-y-1">

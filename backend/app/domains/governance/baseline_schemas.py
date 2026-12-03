@@ -25,7 +25,7 @@ class CoveredFindingSchema(BaseModel):
     """Schema for individual finding bound within an acceptance record."""
     finding_urn: str = Field(..., description="Canonical URN of the finding")
     severity: Literal["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] = Field(..., description="Finding severity")
-    confidence: Literal["CONFIRMED", "NEEDS_REVIEW", "UNSUPPORTED"] = Field(..., description="Classification confidence")
+    confidence: Literal["CONFIRMED", "NEEDS_REVIEW", "UNSUPPORTED", "UNVERIFIED"] = Field(..., description="Classification confidence")
 
 
 class DriftAcceptanceRecordSchema(BaseModel):
@@ -393,3 +393,32 @@ class TransitionStatusResponse(BaseModel):
     detail: str = ""
 
 
+
+
+class ReviewAcceptanceDecision(BaseModel):
+    """Operator decision to accept every HIGH confirmed finding in one (domain, code) scope."""
+    domain: Literal["HTTP", "DATABASE", "ENVIRONMENT", "COMPOSITE"]
+    classification_code: str
+    findings_count: StrictInt = Field(..., description="Count shown in the review plan (pins the reviewed scope)")
+    urn_set_digest: str = Field(..., description="Digest shown in the review plan (pins the reviewed scope)")
+    rationale: str
+    expires_at: str = Field(..., description="RFC 3339 timestamp with timezone; required")
+
+
+class ReviewAcknowledgmentDecision(BaseModel):
+    """Operator decision to acknowledge one unverified (domain, code) scope as a known limitation."""
+    domain: Literal["HTTP", "DATABASE", "ENVIRONMENT", "COMPOSITE"]
+    classification_code: str
+    findings_count: StrictInt
+    urn_set_digest: str
+    limitation_category: str
+    rationale: str
+    expires_at: str | None = None
+
+
+class ReviewedCandidateCreateRequest(BaseModel):
+    """Create a candidate whose acceptance/acknowledgment records are built server-side."""
+    anchor_resource_id: str | None = None
+    note: str = ""
+    acceptances: list[ReviewAcceptanceDecision] = Field(default_factory=list)
+    acknowledgments: list[ReviewAcknowledgmentDecision] = Field(default_factory=list)

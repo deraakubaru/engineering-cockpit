@@ -42,6 +42,12 @@ from app.domains.governance.baseline_schemas import (
     TransitionChallengeRequest,
     TransitionConfirmRequest,
     LegacyDecommissionConfirmRequest,
+    ReviewedCandidateCreateRequest,
+)
+from app.domains.governance.review_plan import (
+    ReviewDecisionError,
+    build_review_plan,
+    build_review_records,
 )
 
 
@@ -185,6 +191,65 @@ def create_candidate_baseline_endpoint(
             evidence_acknowledgments=[a.model_dump() for a in req.evidence_acknowledgments],
         )
         return candidate
+    except LifecycleBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineConflictError as exc:
+        raise baseline_conflict_to_http(exc)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/baseline/review-plan")
+def get_baseline_review_plan_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Read-only: which drift scopes need an acceptance or acknowledgment before promotion."""
+    try:
+        return build_review_plan(audit_workspace_unified_drift(db, workspace_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/candidate-with-review")
+def create_reviewed_candidate_endpoint(
+    workspace_id: str,
+    req: ReviewedCandidateCreateRequest,
+    actor: str = Depends(get_candidate_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Build drift acceptance records and evidence acknowledgments from the operator's
+    per-scope decisions against one live drift report, then freeze that report into a
+    new candidate. A scope whose findings changed since review is rejected with 409.
+    """
+    try:
+        report = audit_workspace_unified_drift(db, workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    try:
+        records, acks = build_review_records(
+            report,
+            [d.model_dump() for d in req.acceptances],
+            [d.model_dump() for d in req.acknowledgments],
+            actor=actor,
+        )
+    except ReviewDecisionError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(exc), "error_code": "E_REVIEW_STALE_OR_INVALID", "detail": None},
+        )
+    try:
+        return create_candidate_baseline(
+            db=db,
+            workspace_id=workspace_id,
+            actor=actor,
+            anchor_resource_id=req.anchor_resource_id,
+            note=req.note,
+            drift_acceptance_records=records,
+            evidence_acknowledgments=acks,
+            live_report=report,
+        )
     except LifecycleBusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except BaselineConflictError as exc:
