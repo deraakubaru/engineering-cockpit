@@ -125,6 +125,8 @@ def test_scheduler_lock_409_and_failure_self_health(client: TestClient, db_sessi
     orig_state = dict(mon_engine._SCHEDULER_STATE)
     try:
         mon_engine._SCHEDULER_STATE["running"] = True
+        # Earlier tests in the same process can leave failures behind; start from a clean count.
+        mon_engine._SCHEDULER_STATE["consecutive_failures"] = 0
 
         def _broken_inspect(_drive: str = "C:\\") -> dict:
             raise RuntimeError("sensitive-internal-secret-detail")
@@ -140,9 +142,14 @@ def test_scheduler_lock_409_and_failure_self_health(client: TestClient, db_sessi
         sh = client.get("/api/v1/self-health")
         assert sh.status_code == 200
         body = sh.json()
-        assert body["status"] == "WARNING"
+        # One scheduler failure means WARNING. The overall status may still be DEGRADED when
+        # the host itself is under memory pressure (RAM > 92% or process RSS > 512 MB), which
+        # happens on small dev machines late in the full suite. That case is reported through
+        # degraded_mode and is not caused by the scheduler (it needs >= 3 failures).
+        failures = body["components"]["scheduler_consecutive_failures"]
+        assert 1 <= failures < 3
+        assert body["status"] == ("DEGRADED" if body["degraded_mode"] else "WARNING")
         assert body["components"]["monitoring_scheduler"] == "DEGRADED"
-        assert body["components"]["scheduler_consecutive_failures"] >= 1
         assert body["components"]["last_scheduler_error_type"] == "RuntimeError"
         assert "sensitive-internal-secret-detail" not in str(body)
     finally:

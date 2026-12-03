@@ -9,23 +9,29 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import router as api_v1_router
+from app.core.auth_adapter import LocalAuthMiddleware, SingleWorkerLock, local_token_manager
 from app.core.config import settings
-from app.db.models import EngineeringSession, MonitoringSnapshot, Workspace
-from app.db.session import Base, SessionLocal, engine
+from app.db.models import AuditLog, EngineeringSession, HistoricalEvent, MonitoringSnapshot, Workspace
+from app.db.migrate import run_migrations
+from app.db.session import SessionLocal, engine
 from app.domains.discovery.scanner import scan_workspace_roots
 from app.domains.monitoring.engine import monitoring_scheduler_loop, run_reconciliation_cycle
 
 
 def bootstrap_initial_workspace() -> None:
     """
-    Create tables and seed the initial 'Daily Ecosystem' workspace (C:\\laragon\\www)
-    if the database is newly initialized.
+    Apply schema migrations and seed the initial 'Daily Ecosystem' workspace (C:\\laragon\\www)
+    ONLY on the first virgin install if no history or user actions exist yet.
     """
-    Base.metadata.create_all(bind=engine)
+    run_migrations(engine)
     db = SessionLocal()
     try:
+        has_history = db.query(AuditLog).first() is not None or db.query(HistoricalEvent).first() is not None
         ws = db.query(Workspace).filter(Workspace.slug == "daily-ecosystem").first()
         if ws is None:
+            if has_history:
+                # Engineer has explicitly deleted or customized workspaces; do not resurrect.
+                return
             laragon_root = Path("C:/laragon/www")
             cockpit_root = Path(__file__).resolve().parents[2]
             roots = [str(laragon_root)] if laragon_root.exists() else [str(cockpit_root)]
@@ -93,6 +99,17 @@ def bootstrap_initial_workspace() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Enforce single worker process in non-testing runtime
+    worker_lock = None
+    if not settings.testing:
+        worker_lock = SingleWorkerLock(settings.local_worker_lock_path)
+        if not worker_lock.acquire():
+            raise RuntimeError(
+                "Another Cockpit instance is already running (SingleWorkerLock active). Refusing startup."
+            )
+        # Ensure local token is generated and hardened on boot
+        local_token_manager.get_or_create_token()
+
     bootstrap_initial_workspace()
     stop_event = asyncio.Event()
     scheduler_task = asyncio.create_task(monitoring_scheduler_loop(stop_event))
@@ -105,6 +122,8 @@ async def lifespan(app: FastAPI):
             await scheduler_task
         except asyncio.CancelledError:
             pass
+        if worker_lock:
+            worker_lock.release()
 
 
 app = FastAPI(
@@ -114,9 +133,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# In Starlette, middlewares are applied in reverse registration order.
+# Adding LocalAuthMiddleware first, then CORSMiddleware, ensures CORSMiddleware is outer.
+app.add_middleware(LocalAuthMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

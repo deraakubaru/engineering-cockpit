@@ -6,6 +6,7 @@ ADR-015 (Relationship Graph), and ADR-016 (Discovery -> Candidate -> Registered 
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -40,8 +41,14 @@ KNOWN_ECOSYSTEM_SERVICE_PORTS: dict[str, int] = {
     "backend-audit": 8007,
     "rkm_member": 8008,
     "member-triwarna-fix": 8009,
+    "triwarna-member-golang": 8010,
+    "member-triwarna-website": 5176,
     "vis-backend": 8080,
     "local-sandbox": 8090,
+    "engineering-cockpit-backend": 8765,
+    "engineering-cockpit-frontend": 5175,
+    "Engineering Cockpit-backend": 8765,
+    "Engineering Cockpit-frontend": 5175,
 }
 
 # Canonical Sandbox Database Schemas & Repository Dependency Matrix (ADR-015 & DEPENDENCY-MATRIX.md)
@@ -53,6 +60,10 @@ SANDBOX_MYSQL_SCHEMAS: list[dict[str, str]] = [
     {"name": "sandbox_daily_pos", "role": "POS Checkout & WMS Storage Schema (MySQL :3306)"},
     {"name": "sandbox_daily_logistic", "role": "DC Inbound/Outbound & PND Schema (MySQL :3306)"},
     {"name": "sandbox_db_email", "role": "Notification & Email Queue Schema (MySQL :3306)"},
+    {"name": "sandbox_triwarna_db_email", "role": "Triwarna Member Auth, OTP, Catalog & Stores Schema (MySQL :3306)"},
+    {"name": "sandbox_triwarna_rkm_live", "role": "Triwarna Member Loyalty, Vouchers & SAP POS History Schema (MySQL :3306)"},
+    {"name": "sandbox_triwarna_staging_ari", "role": "Triwarna Member Notifications & Redemption SO Staging Schema (MySQL :3306)"},
+    {"name": "sandbox_triwarna_dailyapps", "role": "Triwarna Member Lottery & ARI_BRANCH Store Schema (MySQL :3306)"},
 ]
 
 REPO_DATABASE_DEPENDENCIES: dict[str, list[str]] = {
@@ -63,6 +74,8 @@ REPO_DATABASE_DEPENDENCIES: dict[str, list[str]] = {
     "backend-marketing-daily": ["sandbox_web_daily", "sandbox_daily_pos", "sandbox_db_email"],
     "backend-wms-daily": ["sandbox_daily_pos", "sandbox_web_daily", "sandbox_daily_hris"],
     "backend-it-daily": ["sandbox_web_daily", "sandbox_daily_hris"],
+    "triwarna-member-golang": ["sandbox_triwarna_db_email", "sandbox_triwarna_rkm_live", "sandbox_triwarna_staging_ari", "sandbox_triwarna_dailyapps"],
+    "member-triwarna-fix": ["sandbox_triwarna_db_email", "sandbox_triwarna_rkm_live", "sandbox_triwarna_staging_ari", "sandbox_triwarna_dailyapps"],
 }
 
 
@@ -127,7 +140,14 @@ def detect_project_signatures(dir_path: Path) -> dict[str, Any]:
                 frameworks.append("Vite")
                 build_tool = "Vite Build"
                 service_kind = "React + Vite SPA"
-                detected_port = 5173 if dir_path.name == "web-daily" else 5174
+                dev_script = str(scripts.get("dev", ""))
+                port_match = re.search(r"--port\s+(\d+)", dev_script)
+                if port_match:
+                    detected_port = int(port_match.group(1))
+                elif dir_path.name == "web-daily":
+                    detected_port = 5173
+                else:
+                    detected_port = 5174
             if "vitest" in deps or "jest" in deps:
                 test_runner = "Vitest / Jest"
             if "start" in scripts and dir_path.name == "local-sandbox":
@@ -148,8 +168,26 @@ def detect_project_signatures(dir_path: Path) -> dict[str, Any]:
     # Python / FastAPI / Flask
     if (dir_path / "pyproject.toml").is_file() or (dir_path / "requirements.txt").is_file():
         languages.append("Python")
-        frameworks.append("FastAPI / Python")
-        service_kind = "Python Service"
+        is_fastapi = False
+        try:
+            content = ""
+            if (dir_path / "pyproject.toml").is_file():
+                content += (dir_path / "pyproject.toml").read_text(encoding="utf-8", errors="ignore")
+            if (dir_path / "requirements.txt").is_file():
+                content += (dir_path / "requirements.txt").read_text(encoding="utf-8", errors="ignore")
+            if "fastapi" in content.lower():
+                is_fastapi = True
+        except Exception:
+            pass
+
+        if is_fastapi or (dir_path / "app" / "main.py").is_file():
+            frameworks.append("FastAPI")
+            service_kind = "Python FastAPI Backend Service"
+            if "cockpit" in dir_path.parent.name.lower() or "cockpit" in dir_path.name.lower():
+                detected_port = 8765
+        else:
+            frameworks.append("Python")
+            service_kind = "Python Service"
         test_runner = "Pytest"
 
     # Fallback/override with known Daily Ecosystem port map so every service has deterministic port correlation
@@ -167,6 +205,44 @@ def detect_project_signatures(dir_path: Path) -> dict[str, Any]:
         "test_runner": test_runner,
         "build_tool": build_tool,
     }
+
+
+def detect_monorepo_subprojects(repo_path: Path) -> list[dict[str, Any]]:
+    """
+    Inspect subdirectories of a Git repository to detect independent services/applications (ADR-003 & ADR-015).
+    Recognizes subfolders like 'frontend', 'backend', 'client', 'server', 'api', or any child dir
+    containing its own framework manifest (package.json, pyproject.toml, composer.json, go.mod).
+    """
+    subprojects: list[dict[str, Any]] = []
+    ignored = {
+        ".git", ".venv", "venv", ".pytest_cache", "node_modules", "dist",
+        "build", ".idea", ".vscode", "document", "documents", ".cockpit_data",
+        "__pycache__", "coverage", "logs"
+    }
+    try:
+        if not repo_path.is_dir():
+            return subprojects
+        for sub in sorted(repo_path.iterdir()):
+            if not sub.is_dir() or sub.name.startswith(".") or sub.name.lower() in ignored:
+                continue
+            sigs = detect_project_signatures(sub)
+            if sigs.get("languages") or sigs.get("service_kind"):
+                sub_name = f"{repo_path.name}-{sub.name}"
+                subprojects.append({
+                    "subfolder_name": sub.name,
+                    "canonical_name": sub_name,
+                    "physical_path": str(sub),
+                    "languages": sigs.get("languages", []),
+                    "frameworks": sigs.get("frameworks", []),
+                    "service_kind": sigs.get("service_kind") or f"{', '.join(sigs.get('frameworks', []))} Sub-service",
+                    "detected_port": sigs.get("detected_port") or KNOWN_ECOSYSTEM_SERVICE_PORTS.get(sub_name),
+                    "test_runner": sigs.get("test_runner"),
+                    "build_tool": sigs.get("build_tool"),
+                    "governance_files": sigs.get("governance_files", []),
+                })
+    except Exception:
+        pass
+    return subprojects
 
 
 def _upsert_resource(
@@ -556,11 +632,26 @@ def scan_workspace_roots(
                     discovered_count += 1
                 continue
 
-            # Inspect Git Repository
-            if (entry / ".git").exists():
-                git_info = inspect_git_repository(entry)
-                sigs = detect_project_signatures(entry)
-                fp = compute_git_fingerprint(entry)
+            # Inspect Repository (Git or Uninitialized Project)
+            has_git = (entry / ".git").exists()
+            sigs = detect_project_signatures(entry)
+            has_sigs = bool(sigs.get("languages") or sigs.get("frameworks") or sigs.get("governance_files"))
+
+            if has_git or has_sigs:
+                if has_git:
+                    git_info = inspect_git_repository(entry)
+                    fp = compute_git_fingerprint(entry)
+                else:
+                    git_info = {
+                        "branch": "uninitialized",
+                        "is_dirty": False,
+                        "counts": {},
+                        "last_commit": "No Git repository",
+                        "sensitive_warnings": [],
+                        "health_status": "HEALTHY",
+                        "git_initialized": False,
+                    }
+                    fp = f"repo_uninit_{hashlib.sha256(str(entry.resolve()).encode()).hexdigest()[:20]}"
 
                 repo_res = _upsert_scoped(
                     db=db,
@@ -645,8 +736,54 @@ def scan_workspace_roots(
                     else:
                         _resolve_alert_if_clear(db, workspace.id, repo_res.id, "GIT_UNCOMMITTED_CHANGES")
 
-                # Create linked Runtime Service resource if applicable
-                if sigs["service_kind"]:
+                # Check for monorepo subprojects (ADR-003 & ADR-015)
+                subprojects = detect_monorepo_subprojects(entry)
+                if subprojects:
+                    created_sub_svcs = []
+                    for sp in subprojects:
+                        sub_port = sp["detected_port"]
+                        sub_fp = f"svc_{fp}_{sp['subfolder_name']}"
+                        port_state = check_port_process(sub_port, ports_snapshot=ports_snap) if sub_port else {"running": False, "pid": None, "ownership_mode": "UNMANAGED"}
+                        sub_svc_res = _upsert_scoped(
+                            db=db,
+                            workspace_id=workspace.id,
+                            resource_type="SERVICE",
+                            canonical_name=sp["canonical_name"],
+                            fingerprint=sub_fp,
+                            physical_path=sp["physical_path"],
+                            metadata={
+                                "service_kind": sp["service_kind"],
+                                "source_repo": entry.name,
+                                "subfolder": sp["subfolder_name"],
+                                "default_port": sub_port,
+                                "languages": sp["languages"],
+                                "frameworks": sp["frameworks"],
+                            },
+                            auto_register=auto_register,
+                            health_status="HEALTHY" if port_state["running"] else "STOPPED",
+                            state_summary={
+                                "running": port_state["running"],
+                                "port": sub_port,
+                                "pid": port_state["pid"],
+                                "service_kind": sp["service_kind"],
+                                "subfolder": sp["subfolder_name"],
+                            },
+                            active_port=sub_port,
+                            active_pid=port_state["pid"],
+                            ownership_mode=port_state["ownership_mode"],
+                        )
+                        service_resources_by_repo[sp["canonical_name"]] = sub_svc_res
+                        _ensure_relationship(db, repo_res.id, sub_svc_res.id, "PRODUCES")
+                        created_sub_svcs.append(sub_svc_res)
+                        discovered_count += 1
+
+                    fe_svc = next((s for s in created_sub_svcs if "frontend" in s.canonical_name.lower()), None)
+                    be_svc = next((s for s in created_sub_svcs if "backend" in s.canonical_name.lower()), None)
+                    if fe_svc and be_svc:
+                        _ensure_relationship(db, fe_svc.id, be_svc.id, "DEPENDS_ON")
+
+                # Create linked Runtime Service resource if single repo service
+                elif sigs["service_kind"]:
                     port = sigs["detected_port"]
                     port_state = check_port_process(port, ports_snapshot=ports_snap) if port else {"running": False, "pid": None, "ownership_mode": "UNMANAGED"}
                     svc_res = _upsert_scoped(
@@ -769,4 +906,202 @@ def scan_workspace_roots(
         "ntfs_junctions_detected": junctions_detected,
         "toolchains": toolchains,
     }
+
+
+def preview_scan_workspace_roots(
+    db: Session,
+    root_paths: list[str],
+) -> dict[str, Any]:
+    """
+    Dry-run strictly read-only preview scan across proposed root_paths (ADR-005, ADR-006, ADR-016).
+    Returns valid/invalid paths and discovered items with existing registry state.
+    Does NOT mutate any database tables or write to disk.
+    """
+    valid_paths: list[str] = []
+    invalid_paths: list[dict[str, str]] = []
+
+    seen_fps: set[str] = set()
+    discovered_items: list[dict[str, Any]] = []
+    ntfs_junctions: list[dict[str, str]] = []
+
+    for path_str in root_paths:
+        clean_str = path_str.strip()
+        if not clean_str:
+            continue
+        p = Path(clean_str)
+        if not p.exists():
+            invalid_paths.append({"path": clean_str, "reason": "Path does not exist on disk"})
+            continue
+        if not p.is_dir():
+            invalid_paths.append({"path": clean_str, "reason": "Path is not a directory"})
+            continue
+        valid_paths.append(clean_str)
+
+        try:
+            entries = [p] if (p / ".git").exists() else sorted(p.iterdir())
+        except Exception as err:
+            invalid_paths.append({"path": clean_str, "reason": f"Permission or access error: {err}"})
+            continue
+
+        for entry in entries:
+            try:
+                if not entry.is_dir() or entry.name.startswith("."):
+                    continue
+            except Exception:
+                continue
+
+            is_junc, junc_target = is_ntfs_junction_or_symlink(entry)
+            if is_junc and junc_target:
+                ntfs_junctions.append({"name": entry.name, "path": str(entry), "target": junc_target})
+                if entry.name == "local-sandbox":
+                    fp_harness = "svc_local_sandbox_gateway_8090"
+                    if fp_harness not in seen_fps:
+                        seen_fps.add(fp_harness)
+                        existing_res = db.query(Resource).filter(
+                            (Resource.fingerprint == fp_harness) | (Resource.canonical_name == "local-sandbox-gateway (:8090)")
+                        ).first()
+                        cur_ws_name = None
+                        if existing_res:
+                            primary_assoc = db.query(WorkspaceResource).filter(
+                                WorkspaceResource.resource_id == existing_res.id,
+                                WorkspaceResource.association_type == "PRIMARY",
+                            ).first()
+                            if primary_assoc:
+                                p_ws = db.query(Workspace).filter(Workspace.id == primary_assoc.workspace_id).first()
+                                cur_ws_name = p_ws.name if p_ws else primary_assoc.workspace_id
+
+                        discovered_items.append({
+                            "fingerprint": fp_harness,
+                            "canonical_name": "local-sandbox-gateway (:8090)",
+                            "resource_type": "SERVICE",
+                            "physical_path": junc_target,
+                            "service_kind": "Node.js Mock API Gateway & Sandbox Harness",
+                            "port": 8090,
+                            "is_ntfs_junction": True,
+                            "junction_target": junc_target,
+                            "is_existing": existing_res is not None,
+                            "existing_id": existing_res.id if existing_res else None,
+                            "current_primary_workspace": cur_ws_name,
+                            "recommended_association": "SHARED" if existing_res else "PRIMARY",
+                            "languages": ["TypeScript/JavaScript"],
+                            "frameworks": ["Express / Node.js"],
+                            "governance_files": ["AGENTS.md", "CLAUDE.md"],
+                        })
+                continue
+
+            has_git = (entry / ".git").exists()
+            sigs = detect_project_signatures(entry)
+            has_sigs = bool(sigs.get("languages") or sigs.get("frameworks") or sigs.get("governance_files"))
+
+            if has_git or has_sigs:
+                if has_git:
+                    git_info = inspect_git_repository(entry)
+                    fp = compute_git_fingerprint(entry)
+                else:
+                    git_info = {
+                        "branch": "uninitialized",
+                        "is_dirty": False,
+                        "last_commit": "No Git repository",
+                        "git_initialized": False,
+                    }
+                    fp = f"repo_uninit_{hashlib.sha256(str(entry.resolve()).encode()).hexdigest()[:20]}"
+
+                if fp in seen_fps:
+                    continue
+                seen_fps.add(fp)
+
+                existing_res = db.query(Resource).filter(
+                    (Resource.fingerprint == fp) | (Resource.canonical_name == entry.name)
+                ).first()
+
+                cur_ws_name = None
+                if existing_res:
+                    primary_assoc = db.query(WorkspaceResource).filter(
+                        WorkspaceResource.resource_id == existing_res.id,
+                        WorkspaceResource.association_type == "PRIMARY",
+                    ).first()
+                    if primary_assoc:
+                        p_ws = db.query(Workspace).filter(Workspace.id == primary_assoc.workspace_id).first()
+                        cur_ws_name = p_ws.name if p_ws else primary_assoc.workspace_id
+
+                subprojects = detect_monorepo_subprojects(entry)
+
+                discovered_items.append({
+                    "fingerprint": fp,
+                    "canonical_name": entry.name,
+                    "resource_type": "REPOSITORY",
+                    "physical_path": str(entry),
+                    "languages": sigs.get("languages", []),
+                    "frameworks": sigs.get("frameworks", []),
+                    "branch": git_info.get("branch", "unknown"),
+                    "is_dirty": git_info.get("is_dirty", False),
+                    "last_commit": git_info.get("last_commit"),
+                    "git_initialized": has_git,
+                    "service_kind": sigs.get("service_kind"),
+                    "detected_port": sigs.get("detected_port") or KNOWN_ECOSYSTEM_SERVICE_PORTS.get(entry.name),
+                    "test_runner": sigs.get("test_runner"),
+                    "governance_files": sigs.get("governance_files", []),
+                    "is_ntfs_junction": False,
+                    "junction_target": None,
+                    "is_existing": existing_res is not None,
+                    "existing_id": existing_res.id if existing_res else None,
+                    "current_primary_workspace": cur_ws_name,
+                    "recommended_association": "SHARED" if existing_res else "PRIMARY",
+                    "is_monorepo": len(subprojects) > 0,
+                    "subproject_count": len(subprojects),
+                })
+
+                # If monorepo subprojects exist, add each as a distinct SERVICE discovered item (ADR-003 & ADR-015)
+                if subprojects:
+                    for sp in subprojects:
+                        sub_fp = f"svc_{fp}_{sp['subfolder_name']}"
+                        if sub_fp in seen_fps:
+                            continue
+                        seen_fps.add(sub_fp)
+
+                        existing_sub = db.query(Resource).filter(
+                            (Resource.fingerprint == sub_fp) |
+                            (Resource.canonical_name == sp["canonical_name"]) |
+                            (Resource.physical_path == sp["physical_path"])
+                        ).first()
+
+                        cur_sub_ws_name = None
+                        if existing_sub:
+                            p_assoc = db.query(WorkspaceResource).filter(
+                                WorkspaceResource.resource_id == existing_sub.id,
+                                WorkspaceResource.association_type == "PRIMARY",
+                            ).first()
+                            if p_assoc:
+                                p_ws = db.query(Workspace).filter(Workspace.id == p_assoc.workspace_id).first()
+                                cur_sub_ws_name = p_ws.name if p_ws else p_assoc.workspace_id
+
+                        discovered_items.append({
+                            "fingerprint": sub_fp,
+                            "canonical_name": sp["canonical_name"],
+                            "resource_type": "SERVICE",
+                            "physical_path": sp["physical_path"],
+                            "languages": sp["languages"],
+                            "frameworks": sp["frameworks"],
+                            "service_kind": sp["service_kind"],
+                            "detected_port": sp["detected_port"],
+                            "test_runner": sp["test_runner"],
+                            "governance_files": sp["governance_files"],
+                            "is_subproject": True,
+                            "subfolder_name": sp["subfolder_name"],
+                            "parent_repo_name": entry.name,
+                            "is_ntfs_junction": False,
+                            "junction_target": None,
+                            "is_existing": existing_sub is not None,
+                            "existing_id": existing_sub.id if existing_sub else None,
+                            "current_primary_workspace": cur_sub_ws_name,
+                            "recommended_association": "SHARED" if existing_sub else "PRIMARY",
+                        })
+
+    return {
+        "valid_paths": valid_paths,
+        "invalid_paths": invalid_paths,
+        "discovered_items": discovered_items,
+        "ntfs_junctions_detected": ntfs_junctions,
+    }
+
 

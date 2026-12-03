@@ -28,16 +28,27 @@ def db_session(tmp_path: Path) -> Generator[Session, None, None]:
         test_engine.dispose()
 
 
+TEST_OPERATOR_TOKEN = "test-operator-token-not-a-secret"
+
+
 @pytest.fixture()
-def client(db_session: Session) -> Generator[TestClient, None, None]:
-    """FastAPI TestClient bound to the isolated test DB session."""
+def client(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
+    """FastAPI TestClient bound to the isolated test DB session.
+
+    Mutations require the local operator Bearer token, so the client sends a fixed
+    test token and the token manager is patched to expect it (the real
+    .cockpit_data/local_token is never read or created).
+    """
+    from app.core.auth_adapter import local_token_manager
+
+    monkeypatch.setattr(local_token_manager, "get_token", lambda: TEST_OPERATOR_TOKEN)
 
     def _override_get_db() -> Generator[Session, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = _override_get_db
     try:
-        yield TestClient(app)
+        yield TestClient(app, headers={"Authorization": f"Bearer {TEST_OPERATOR_TOKEN}"})
     finally:
         app.dependency_overrides.clear()
 

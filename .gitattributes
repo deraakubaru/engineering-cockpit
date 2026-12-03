@@ -1,0 +1,15 @@
+# Store and check out text as LF everywhere (the repo is already LF-only);
+# this stops core.autocrlf=true from rewriting files and warning on every commit.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files
+*.sqlite3 binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
-import { apiGet } from '../lib/api';
+import { apiGet, apiStream } from '../lib/api';
 
 interface LogSourceItem {
   source_id: string;
@@ -160,21 +160,30 @@ export const LiveLogViewer: React.FC<LiveLogViewerProps> = ({
     if (levelFilter && levelFilter !== 'ALL') {
       params.set('level_filter', levelFilter);
     }
-    const es = new EventSource(`http://127.0.0.1:8765/api/v1/stream/logs?${params.toString()}`);
-    es.onmessage = (ev) => {
-      try {
-        const parsed: LogTailResponse = JSON.parse(ev.data);
-        if (parsed && parsed.found) {
-          setTailData(parsed);
+    // fetch-based SSE so the operator Bearer token is sent (EventSource cannot send headers).
+    const controller = new AbortController();
+    apiStream(
+      `/stream/logs?${params.toString()}`,
+      (data) => {
+        try {
+          const parsed: LogTailResponse = JSON.parse(data);
+          if (parsed && parsed.found) {
+            setTailData(parsed);
+          }
+        } catch {
+          // ignore parse errors
         }
-      } catch {
-        // ignore parse errors
+      },
+      controller.signal,
+    ).catch((err: unknown) => {
+      if (!controller.signal.aborted) {
+        showToast(`Live log stream stopped: ${err instanceof Error ? err.message : String(err)}`, 'error');
       }
-    };
+    });
     return () => {
-      es.close();
+      controller.abort();
     };
-  }, [liveStreamEnabled, selectedSourceId, selectedWorkspaceId, maxLines, levelFilter, searchQuery]);
+  }, [liveStreamEnabled, selectedSourceId, selectedWorkspaceId, maxLines, levelFilter, searchQuery, showToast]);
 
   const entries = tailData?.entries || [];
 

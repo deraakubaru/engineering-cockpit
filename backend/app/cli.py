@@ -1,12 +1,16 @@
 """
 Local Daemon & CLI Entrypoint for Engineering Cockpit (ADR-055).
 Supports:
-- python -m app.cli serve [--host 127.0.0.1] [--port 8765] [--reload]
+- python -m app.cli serve [--host 127.0.0.1] [--port 8765] [--reload] [--workers 1]
 - python -m app.cli status
 - python -m app.cli registry [REPOSITORY|SERVICE|TEST_CONFIG|AI_AGENT]
 - python -m app.cli rescan
+- python -m app.cli auth show-token
+- python -m app.cli auth rotate-token
 """
 import argparse
+import ipaddress
+import sys
 import uvicorn
 from app.core.config import settings
 from app.core.self_health import get_cockpit_self_health
@@ -144,6 +148,74 @@ def _cmd_sessions() -> None:
         print("=" * 80)
 
 
+def _cmd_auth_show_token() -> None:
+    from app.core.auth_adapter import local_token_manager
+    if not sys.stdout.isatty():
+        sys.stderr.write("Error: Local operator token cannot be emitted to non-interactive stream or redirected pipe.\n")
+        sys.exit(1)
+
+    try:
+        token = local_token_manager.get_or_create_token()
+        print("=" * 72)
+        print(" ENGINEERING COCKPIT — LOCAL OPERATOR TOKEN")
+        print("=" * 72)
+        print(f" Token Path : {local_token_manager.token_path.resolve()}")
+        print(f" Secret Key : {token}")
+        print("-" * 72)
+        print(" Use this token in the Frontend 'Operator Key' modal or via HTTP:")
+        print(" Authorization: Bearer <Secret Key>")
+        print("=" * 72)
+    except Exception as exc:
+        sys.stderr.write(f"Security / ACL verification failed: {exc}\n")
+        sys.exit(1)
+
+
+def _cmd_auth_rotate_token() -> None:
+    from app.core.auth_adapter import local_token_manager
+    if not sys.stdout.isatty():
+        sys.stderr.write("Error: Token rotation cannot be emitted to non-interactive stream.\n")
+        sys.exit(1)
+
+    try:
+        new_token = local_token_manager.rotate_token()
+        print("=" * 72)
+        print(" ENGINEERING COCKPIT — LOCAL OPERATOR TOKEN ROTATED")
+        print("=" * 72)
+        print(f" Token Path : {local_token_manager.token_path.resolve()}")
+        print(f" New Secret : {new_token}")
+        print(" Previous token is now invalid.")
+        print("=" * 72)
+    except Exception as exc:
+        sys.stderr.write(f"Security / ACL verification failed: {exc}\n")
+        sys.exit(1)
+
+
+def _validate_serve_params(host: str, workers: int) -> None:
+    # 1. Enforce single worker
+    if workers != 1:
+        sys.stderr.write(
+            f"Error: Multi-worker execution (--workers={workers}) is unsupported in LOCAL profile. "
+            "LocalAuth requires single-worker execution (--workers=1).\n"
+        )
+        sys.exit(1)
+
+    # 2. Enforce loopback host
+    is_loopback = False
+    try:
+        ip = ipaddress.ip_address(host)
+        is_loopback = ip.is_loopback
+    except ValueError:
+        if host in ("localhost", "127.0.0.1", "::1"):
+            is_loopback = True
+
+    if not is_loopback:
+        sys.stderr.write(
+            f"Error: Host '{host}' is not a valid loopback interface. "
+            "LOCAL profile strictly requires binding to loopback (127.0.0.1, ::1, or localhost).\n"
+        )
+        sys.exit(1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Engineering Cockpit Local Daemon & CLI (ADR-055)")
     subparsers = parser.add_subparsers(dest="command")
@@ -151,6 +223,7 @@ def main() -> None:
     serve_p = subparsers.add_parser("serve", help="Start the local FastAPI server")
     serve_p.add_argument("--host", default=settings.host, help="Bind host (default 127.0.0.1)")
     serve_p.add_argument("--port", type=int, default=settings.port, help="Bind port (default 8765)")
+    serve_p.add_argument("--workers", type=int, default=1, help="Worker processes (strictly 1 in LOCAL)")
     serve_p.add_argument("--reload", action="store_true", help="Enable hot reload")
 
     subparsers.add_parser("status", help="Show workspace & self-health summary")
@@ -163,8 +236,14 @@ def main() -> None:
     subparsers.add_parser("healthcheck", help="Run native Sandbox TCP + HTTP healthcheck")
     subparsers.add_parser("sessions", help="List Contextual Engineering Sessions (Phase 5)")
 
+    auth_p = subparsers.add_parser("auth", help="Manage Local Operator Authentication credentials")
+    auth_subs = auth_p.add_subparsers(dest="auth_action")
+    auth_subs.add_parser("show-token", help="Securely display the active local operator token")
+    auth_subs.add_parser("rotate-token", help="Generate and harden a new local operator token")
+
     parser.add_argument("--host", default=settings.host, help="Bind host (when running without subcommand)")
     parser.add_argument("--port", type=int, default=settings.port, help="Bind port (when running without subcommand)")
+    parser.add_argument("--workers", type=int, default=1, help="Worker processes (strictly 1 in LOCAL)")
     parser.add_argument("--reload", action="store_true", help="Enable hot reload")
 
     args = parser.parse_args()
@@ -181,7 +260,15 @@ def main() -> None:
         _cmd_healthcheck()
     elif args.command == "sessions":
         _cmd_sessions()
+    elif args.command == "auth":
+        if args.auth_action == "show-token":
+            _cmd_auth_show_token()
+        elif args.auth_action == "rotate-token":
+            _cmd_auth_rotate_token()
+        else:
+            auth_p.print_help()
     else:
+        _validate_serve_params(args.host, getattr(args, "workers", 1))
         uvicorn.run("app.main:app", host=args.host, port=args.port, reload=args.reload)
 
 

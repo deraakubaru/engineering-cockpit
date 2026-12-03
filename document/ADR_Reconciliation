@@ -472,4 +472,52 @@ Dengan dikuncinya **ADR-054, ADR-055, dan ADR-056**, Engineering Cockpit kini me
 
 ---
 
-**End of Canonical ADR Register v1.4**
+## Domain G — Autonomous Engineering Harness Governance (ADR-059 to ADR-060 — Ratified)
+
+| ADR | Canonical Title | Decision | Blueprint Phase | Status |
+|---|---|---|---|---|
+| ADR-059 | Autonomous Harness Drift Governance & Contract-Centric Mapping | Explicit `Workspace` $\rightarrow$ `WorkspaceResource` $\rightarrow$ `ResourceRelationship` dependency graph, Consumer Outbound Calls $\rightarrow$ Mock Gateway comparison direction, 2-axis drift classification (`Drift Type` $\times$ `Confidence` + independent `Severity`), stable finding identity + deduplicated alert fingerprint, and Three-Tier Read-Only boundary | Phase H1 & H2 | ACCEPTED |
+| ADR-060 | Drift Baseline Lifecycle & Reconciliation Contract | Decoupled baseline ground truth (`Last Known Good Baseline` vs `Audit Snapshot` vs `Drift Evidence`), immutable validated snapshots, multi-process SQLite write-lock serialization (`BEGIN IMMEDIATE` + local mutex `HTTP 409`), consumer-scoped validation evidence, and zero new tables for H1/H2 | Phase H1 & H2 | ACCEPTED |
+
+### ADR-059 — Autonomous Harness Drift Governance & Contract-Centric Mapping
+- **Keputusan:**
+  1. **Contract-Centric Mapping (ADR-008, ADR-009, ADR-015):** Hubungan child repositories dengan Engineering Harness dimodelkan secara eksplisit melalui `WorkspaceResource` (status `PRIMARY` untuk child repo, `SHARED` untuk harness) dan `ResourceRelationship` (edges: `DEPENDS_ON`, `RUNS_AS`, `TESTS`). Tidak ada asumsi pencocokan path heuristik.
+  2. **Direction of API Comparison:** Source of Truth untuk dependensi mock gateway adalah **panggilan HTTP keluar dari Consumer** (Axios frontend / Guzzle backend). Backend application route declarations (`routes/api.php`) adalah bukti penyedia internal, bukan target yang wajib dimock di sandbox.
+  3. **Klasifikasi Drift 2-Sumbu:**
+     - *Sumbu 1 (Drift Type):* `MISSING` (path/route tidak ada), `INCOMPATIBLE` (path ada namun method/parameter tidak cocok), `STALE` (versi lama), `EXTRA` (harness memiliki resource yatim), `UNVERIFIED`.
+     - *Sumbu 2 (Confidence):* `CONFIRMED` (terbukti via supported syntax), `NEEDS_REVIEW` (syntax dinamis/kompleks), `UNSUPPORTED` (di luar grammar parser).
+     - *Severity (Dihitung Terpisah):* `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`.
+  4. **Alert Fingerprint & Finding Identity:**
+     - Identitas finding stabil: `consumer + harness + dimension + target_contract`.
+     - Alert deduplication fingerprint: `sha256(workspace_id + ":" + finding_identity)`.
+     - `audit_run_id` dicatat sebagai riwayat observasi di `HistoricalEvent`, bukan di fingerprint alert.
+  5. **Three-Tier Operational Boundary:**
+     - *Tier 1 (Managed Resources):* Child repos, `local-sandbox`, SQL init scripts, `.env.sandbox` (Strict Read-Only).
+     - *Tier 2 (Cockpit-Owned State):* SQLite `cockpit.sqlite3` internal persistence dengan audit trail.
+     - *Tier 3 (External Services):* MySQL `:3306`, Gateway `:8090`, Redis `:6379` (Read-Only Probes & Schema Introspection).
+
+### ADR-060 — Drift Baseline Lifecycle & Reconciliation Contract
+- **Keputusan:**
+  1. **Baseline Ground Truth Decoupling:** Memisahkan secara tegas:
+     - `Last Known Good Baseline` (`VALIDATED`): Snapshot harness yang sudah tervalidasi.
+     - `Audit Snapshot`: Fakta kode aktual saat audit berjalan (commit, branch, working tree dirty state).
+     - `Drift Evidence`: Selisih antara snapshot dengan baseline/kontrak.
+  2. **Baseline Lifecycle & Immutability:**
+     - Lifecycle states: `CANDIDATE` $\rightarrow$ `VALIDATED` $\rightarrow$ `SUPERSEDED` / `INVALIDATED`.
+     - Baseline awal berstatus `CANDIDATE`, tidak pernah otomatis `VALIDATED`.
+     - Snapshot payload dari baseline yang sudah `VALIDATED` **bersifat immutable (tidak boleh dimutasi)**. Penonaktifan baseline dilakukan murni via kolom `is_active = False` pada tabel `ResourceConfig`, dan transisi `SUPERSEDED` dicatat di `HistoricalEvent`.
+  3. **Concurrency & Atomicity Strategy:**
+     - Serialisasi write lock menggunakan SQLite `BEGIN IMMEDIATE` dengan penanganan `SQLITE_BUSY`, timeout, dan rollback otomatis jika transaksi gagal.
+     - `_BASELINE_PROMOTION_LOCK` (`threading.Lock`) digunakan sebagai optimasi lokal dalam satu proses (`HTTP 409 Conflict` saat ada eksekusi paralel).
+     - Pemeriksaan ulang active baseline dilakukan setelah transaksi memperoleh write lock.
+     - Lingkup validasi dibatasi hanya pada child repositories yang memiliki dependensi langsung (`DEPENDS_ON`) ke harness tersebut.
+  4. **Database Triple-Comparison:**
+     - Membedakan empat sumber data: (1) Repo Migrations, (2) Applied Migrations (`migrations` table), (3) Sandbox Init DDL (`init-sandbox-databases.sql`), (4) Live Schema (`information_schema` pada MySQL `:3306`).
+     - Query dibatasi secara ketat hanya pada schema allowlisted yang terdaftar di `WorkspaceResource`.
+  5. **Zero New Tables for H1/H2:**
+     - Seluruh penyimpanan memanfaatkan model canonical existing: `Resource`, `WorkspaceResource`, `ResourceRelationship`, `ResourceConfig`, `Alert`, `HistoricalEvent`, `AuditLog`.
+     - Safe Rollback dikeluarkan dari H1/H2 (ditunda ke H4/H5 dengan persetujuan eksplisit).
+
+---
+
+**End of Canonical ADR Register v1.5**
