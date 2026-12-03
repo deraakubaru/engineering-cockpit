@@ -12,6 +12,7 @@ import {
   FolderGit2,
   Globe,
   HeartPulse,
+  Layers,
   Lock,
   MessageSquarePlus,
   Network,
@@ -31,11 +32,13 @@ import { LiveLogViewer } from './LiveLogViewer';
 import { ObservabilityBackupPanel } from './ObservabilityBackupPanel';
 import { AgentSessionHub } from './AgentSessionHub';
 import { RiskConfirmRequest } from './RiskConfirmationModal';
+import { WorkspaceWizardModal } from './WorkspaceWizardModal';
 
 export const WorkspacesDomainPanel: React.FC<{
   selectedWorkspaceId: string | null;
   candidateCount: number;
   onSelectWorkspace: (workspaceId: string | null) => void;
+  onSelectWorkspaceAndNavigate?: (workspaceId: string) => void;
   onOpenRegistry: () => void;
   onRescanWorkspace: (workspaceId?: string) => Promise<void>;
   onWorkspaceMutated: () => Promise<void>;
@@ -45,6 +48,7 @@ export const WorkspacesDomainPanel: React.FC<{
   selectedWorkspaceId,
   candidateCount,
   onSelectWorkspace,
+  onSelectWorkspaceAndNavigate,
   onOpenRegistry,
   onRescanWorkspace,
   onWorkspaceMutated,
@@ -54,13 +58,8 @@ export const WorkspacesDomainPanel: React.FC<{
   const [workspaces, setWorkspaces] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
 
-  // Create form state
+  // Create wizard modal state (ADR-005)
   const [showCreateForm, setShowCreateForm] = useState<boolean>(false);
-  const [newName, setNewName] = useState<string>('');
-  const [newSlug, setNewSlug] = useState<string>('');
-  const [newDesc, setNewDesc] = useState<string>('');
-  const [newRoots, setNewRoots] = useState<string>('C:\\laragon\\www');
-  const [newAutoRegister, setNewAutoRegister] = useState<boolean>(false);
 
   // Edit form state
   const [editingWsId, setEditingWsId] = useState<string | null>(null);
@@ -111,35 +110,7 @@ export const WorkspacesDomainPanel: React.FC<{
     }
   };
 
-  const handleCreateSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const slug = (newSlug || newName).trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
-    if (!newName.trim() || !slug) {
-      showToast('Workspace name and valid slug are required.', 'warn');
-      return;
-    }
-    try {
-      const rootPaths = newRoots
-        .split(/[\n,]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const res = await apiPost<any>('/workspaces', {
-        name: newName.trim(),
-        slug,
-        description: newDesc.trim(),
-        root_paths: rootPaths,
-        auto_register: newAutoRegister,
-      });
-      showToast(`Created workspace '${res.workspace?.name || slug}'.`, 'info');
-      setShowCreateForm(false);
-      setNewName('');
-      setNewSlug('');
-      setNewDesc('');
-      await Promise.all([loadWorkspaces(), onWorkspaceMutated()]);
-    } catch (err: any) {
-      showToast(`Create workspace failed: ${err.message}`, 'error');
-    }
-  };
+
 
   const startEditWorkspace = (ws: any) => {
     setEditingWsId(ws.id);
@@ -202,6 +173,31 @@ export const WorkspacesDomainPanel: React.FC<{
           await Promise.all([loadWorkspaces(), onWorkspaceMutated()]);
         } catch (err: any) {
           showToast(err.message || `Failed to archive workspace '${ws.name}'.`, 'error');
+          throw err;
+        }
+      },
+    });
+  };
+
+  const handleDeleteWorkspace = (ws: any) => {
+    onRequestConfirm({
+      title: 'Hapus Workspace (ADR-007 & ADR-050)',
+      actionName: 'workspace.delete',
+      riskLevel: 'CONFIRMED',
+      targetLabel: `${ws.name} (${ws.slug})`,
+      description:
+        `Apakah Anda yakin ingin menghapus workspace '${ws.name}'? Seluruh asosiasi membership workspace akan dihapus. File repository fisik pada harddisk TIDAK akan disentuh atau diubah.`,
+      confirmLabel: 'Hapus Workspace',
+      onConfirm: async () => {
+        try {
+          await apiDelete<any>(`/workspaces/${ws.id}?confirmed=true&cleanup_orphaned_resources=true`);
+          if (selectedWorkspaceId === ws.id) {
+            onSelectWorkspace(null);
+          }
+          showToast(`Workspace '${ws.name}' berhasil dihapus.`, 'info');
+          await Promise.all([loadWorkspaces(), onWorkspaceMutated()]);
+        } catch (err: any) {
+          showToast(err.message || `Gagal menghapus workspace '${ws.name}'.`, 'error');
           throw err;
         }
       },
@@ -294,90 +290,43 @@ export const WorkspacesDomainPanel: React.FC<{
         </div>
       )}
 
-      {/* Create Workspace Form (ADR-005 & ADR-016) */}
-      {showCreateForm && (
-        <form
-          onSubmit={handleCreateSubmit}
-          className="p-5 rounded-xl bg-slate-900/90 border border-emerald-500/40 space-y-3 text-xs"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-white">Register New Engineering Workspace (ADR-005)</h2>
-            <button type="button" onClick={() => setShowCreateForm(false)} className="text-slate-400 hover:text-white">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-400 mb-1">Workspace Name</label>
-              <input
-                type="text"
-                required
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="e.g. WMS Sandbox Slice"
-                className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-400 mb-1">Slug (unique identifier)</label>
-              <input
-                type="text"
-                value={newSlug}
-                onChange={(e) => setNewSlug(e.target.value)}
-                placeholder="auto-generated if empty"
-                className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 font-mono text-slate-100"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-slate-400 mb-1">Description</label>
-            <input
-              type="text"
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-              placeholder="Purpose and engineering scope of this workspace..."
-              className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-400 mb-1">Root Paths (comma or newline separated)</label>
-            <textarea
-              rows={2}
-              value={newRoots}
-              onChange={(e) => setNewRoots(e.target.value)}
-              className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 font-mono text-slate-100"
-            />
-          </div>
-          <div className="flex items-center justify-between pt-1 flex-wrap gap-3">
-            <label className="inline-flex items-center gap-2 text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={newAutoRegister}
-                onChange={(e) => setNewAutoRegister(e.target.checked)}
-              />
-              Auto-register scanned resources immediately (unchecked = stage as CANDIDATE per ADR-016)
-            </label>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowCreateForm(false)}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
-              >
-                Create & Scan Workspace
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
+      {/* Guided Setup Wizard Modal (ADR-005 & ADR-016) */}
+      <WorkspaceWizardModal
+        isOpen={showCreateForm}
+        onClose={() => setShowCreateForm(false)}
+        existingWorkspaces={workspaces}
+        onSuccess={async (newWsId) => {
+          setShowCreateForm(false);
+          await Promise.all([loadWorkspaces(), onWorkspaceMutated()]);
+          if (onSelectWorkspaceAndNavigate) {
+            onSelectWorkspaceAndNavigate(newWsId);
+          } else {
+            onSelectWorkspace(newWsId);
+          }
+        }}
+        showToast={showToast}
+      />
 
-      {/* Workspace Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* Workspace Cards or Empty State */}
+      {workspaces.length === 0 ? (
+        <div className="p-8 rounded-xl border border-slate-800 bg-slate-900/40 text-center space-y-3">
+          <div className="w-12 h-12 mx-auto rounded-full bg-slate-800/80 flex items-center justify-center text-slate-400">
+            <Layers className="w-6 h-6" />
+          </div>
+          <h3 className="text-base font-semibold text-slate-200">Belum Ada Workspace Terdaftar</h3>
+          <p className="text-xs text-slate-400 max-w-md mx-auto">
+            Semua workspace sebelumnya telah dibersihkan. Anda sekarang dapat mendaftarkan workspace baru dari awal menggunakan wizard terpadu.
+          </p>
+          <button
+            onClick={() => setShowCreateForm(true)}
+            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" />
+            Daftarkan Workspace Baru Sekarang
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {workspaces.map((ws) => {
           const isActive = selectedWorkspaceId === ws.id;
           const isEditing = editingWsId === ws.id;
@@ -522,6 +471,14 @@ export const WorkspacesDomainPanel: React.FC<{
                   {isArchived ? 'Restore' : 'Archive'}
                 </button>
                 <button
+                  onClick={() => handleDeleteWorkspace(ws)}
+                  className="px-2.5 py-1.5 rounded-lg bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-800/40 text-xs inline-flex items-center gap-1"
+                  title="Hapus Workspace Permanen (ADR-007 & ADR-050)"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                </button>
+                <button
                   onClick={() => {
                     onSelectWorkspace(ws.id);
                     onOpenRegistry();
@@ -535,6 +492,7 @@ export const WorkspacesDomainPanel: React.FC<{
           );
         })}
       </div>
+      )}
 
       {/* Membership Editor Modal / Panel (ADR-008 & ADR-009) */}
       {memberWsId && memberData && (

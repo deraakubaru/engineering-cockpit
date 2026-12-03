@@ -14,6 +14,7 @@ import {
   GitBranch,
   GitCommit,
   Globe,
+  KeyRound,
   Layers,
   LayoutDashboard,
   Network,
@@ -28,7 +29,8 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { apiGet, apiPost } from './lib/api';
+import { apiGet, apiPost, getStoredAuthToken } from './lib/api';
+import { OperatorAuthModal } from './components/OperatorAuthModal';
 import { GitDiffViewer } from './components/GitDiffViewer';
 import { ImpactGraphPanel } from './components/ImpactGraphPanel';
 import { RuntimeControlCenter } from './components/RuntimeControlCenter';
@@ -162,12 +164,31 @@ export default function App() {
   const [qualityRepoHint, setQualityRepoHint] = useState<string | null>(null);
   const [logsSubTab, setLogsSubTab] = useState<'LOGS' | 'EVENTS'>('LOGS');
   const [confirmRequest, setConfirmRequest] = useState<RiskConfirmRequest | null>(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [hasOperatorToken, setHasOperatorToken] = useState<boolean>(() => !!getStoredAuthToken());
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = (text: string, kind: 'info' | 'warn' | 'error' = 'info') => {
     setToast({ text, kind });
     setTimeout(() => setToast(null), 4500);
   };
+
+  // ADR-060: Operator Authentication events listener
+  useEffect(() => {
+    const handleAuthRequired = () => {
+      setIsAuthModalOpen(true);
+      showToast('Operator key required for mutative operations.', 'warn');
+    };
+    const handleAuthChanged = (e: any) => {
+      setHasOperatorToken(!!e.detail?.hasToken);
+    };
+    window.addEventListener('cockpit:auth_required', handleAuthRequired);
+    window.addEventListener('cockpit:auth_changed', handleAuthChanged);
+    return () => {
+      window.removeEventListener('cockpit:auth_required', handleAuthRequired);
+      window.removeEventListener('cockpit:auth_changed', handleAuthChanged);
+    };
+  }, []);
 
   // Sync URL query params for domain/workspace/category continuity (ADR-004)
   useEffect(() => {
@@ -737,6 +758,33 @@ export default function App() {
             />
             {sseConnected ? 'SSE Live' : 'Read-Only'}
           </span>
+
+          {/* ADR-060: Operator Auth Status & Unlock Button */}
+          <button
+            onClick={() => setIsAuthModalOpen(true)}
+            className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md border transition ${
+              hasOperatorToken
+                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
+                : 'bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20'
+            }`}
+            title={
+              hasOperatorToken
+                ? 'Operator mode active (Click to manage credentials)'
+                : 'Read-only viewer mode (Click to enter operator key)'
+            }
+          >
+            {hasOperatorToken ? (
+              <>
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Operator</span>
+              </>
+            ) : (
+              <>
+                <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                <span>Unlock</span>
+              </>
+            )}
+          </button>
 
           <button
             onClick={() => handleRescanWorkspace()}
@@ -1857,6 +1905,10 @@ export default function App() {
               selectedWorkspaceId={selectedWorkspaceId}
               candidateCount={registrySummary?.by_status?.CANDIDATE ?? 0}
               onSelectWorkspace={handleWorkspaceSwitch}
+              onSelectWorkspaceAndNavigate={(wsId: string) => {
+                handleWorkspaceSwitch(wsId);
+                setActiveDomain('OVERVIEW');
+              }}
               onOpenRegistry={() => {
                 setActiveCategory('ALL');
                 setRegistryViewMode('TABLE');
@@ -2033,6 +2085,13 @@ export default function App() {
         <RiskConfirmationModal
           request={confirmRequest}
           onCancel={() => setConfirmRequest(null)}
+        />
+
+        {/* ADR-060: Operator Authentication Modal */}
+        <OperatorAuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          onTokenChanged={(hasToken) => setHasOperatorToken(hasToken)}
         />
       </div>
     </div>
