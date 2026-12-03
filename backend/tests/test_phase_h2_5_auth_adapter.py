@@ -454,9 +454,21 @@ def test_cli_show_token_interactive_success(capsys):
 @pytest.mark.parametrize(
     "role_config,expected_is_operator,expected_permissions,expected_sub",
     [
-        ("operator", True, ["baseline:candidate:create", "baseline:deactivate", "baseline:promote"], "local-operator"),
+        (
+            "operator",
+            True,
+            [
+                "baseline:candidate:create",
+                "baseline:deactivate",
+                "baseline:legacy:decommission",
+                "baseline:promote",
+                "config:mutate",
+                "config:rollback",
+            ],
+            "local-operator",
+        ),
         ("promoter", True, ["baseline:promote"], "local-promoter"),
-        ("author", True, ["baseline:candidate:create"], "local-author"),
+        ("author", True, ["baseline:candidate:create", "config:mutate"], "local-author"),
         ("viewer", False, [], "local-viewer"),
         ("guest", False, [], "local-guest"),
     ],

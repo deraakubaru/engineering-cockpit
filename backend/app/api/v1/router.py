@@ -57,6 +57,9 @@ from app.domains.governance.baseline_service import (
     issue_legacy_to_modern_transition_challenge,
     retire_legacy_and_promote_initial_baseline,
     get_transition_status,
+    preview_legacy_decommission,
+    issue_legacy_decommission_challenge,
+    confirm_legacy_decommission,
     BaselineConflictError,
     BaselineInternalError,
     BaselineBusyError as LifecycleBusyError,
@@ -72,6 +75,7 @@ from app.domains.governance.baseline_schemas import (
     TransitionConfirmRequest,
     TransitionConfirmResponse,
     TransitionStatusResponse,
+    LegacyDecommissionConfirmRequest,
 )
 from app.domains.graph.impact import analyze_resource_impact
 from app.domains.logs.collector import discover_log_sources, tail_log_source
@@ -2419,13 +2423,33 @@ def get_service_crash_triage_endpoint(
         raise HTTPException(status_code=404, detail=str(exc))
 
 
+def _config_mutate_actor(request: Request) -> str:
+    # Resolved at call time: the permission machinery is defined further down this module.
+    return get_config_mutate_operator(get_current_user(request))
+
+
+def _config_rollback_actor(request: Request) -> str:
+    return get_config_rollback_operator(get_current_user(request))
+
+
+def _baseline_conflict_to_http(exc: BaselineConflictError) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={"message": str(exc), "error_code": exc.error_code, "detail": exc.detail},
+    )
+
+
 @router.post("/resources/{resource_id}/configs")
 def create_resource_config_revision_endpoint(
     resource_id: str,
     req: ConfigRevisionCreateRequest,
     db: Session = Depends(get_db),
+    actor: str = Depends(_config_mutate_actor),
 ) -> dict[str, Any]:
-    """ADR-035 & ADR-034: Create a new sanitized configuration revision for a resource."""
+    """ADR-035 & ADR-034: Create a new sanitized configuration revision for a resource.
+
+    Requires 'config:mutate' (H2.5-D.2.3.15); the verified actor is recorded in the audit log.
+    """
     try:
         execute_controlled_action(
             db=db,
@@ -2433,6 +2457,7 @@ def create_resource_config_revision_endpoint(
             resource_id=resource_id,
             workspace_id=req.workspace_id,
             params={"change_reason": req.change_reason},
+            actor=actor,
         )
         return create_config_revision(
             db=db,
@@ -2440,7 +2465,10 @@ def create_resource_config_revision_endpoint(
             config_payload=req.config_payload,
             change_reason=req.change_reason,
             workspace_id=req.workspace_id,
+            actor=actor,
         )
+    except BaselineConflictError as exc:
+        raise _baseline_conflict_to_http(exc)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
@@ -2465,10 +2493,18 @@ def rollback_resource_config_revision_endpoint(
     revision: int,
     confirmed: bool = Query(default=False),
     db: Session = Depends(get_db),
+    actor: str = Depends(_config_rollback_actor),
 ) -> dict[str, Any]:
-    """ADR-035: Controlled rollback to a previous configuration revision (CONFIRMED gate)."""
+    """ADR-035: Controlled rollback to a previous configuration revision (CONFIRMED gate).
+
+    Requires 'config:rollback' (H2.5-D.2.3.15).
+    """
     try:
-        return rollback_config_revision(db, resource_id, target_revision=revision, confirmed=confirmed)
+        return rollback_config_revision(
+            db, resource_id, target_revision=revision, confirmed=confirmed, actor=actor
+        )
+    except BaselineConflictError as exc:
+        raise _baseline_conflict_to_http(exc)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
@@ -2866,33 +2902,48 @@ PERMISSION_BASELINE_PROMOTE = "baseline:promote"
 PERMISSION_BASELINE_DEACTIVATE = "baseline:deactivate"
 PERMISSION_BASELINE_LEGACY_DECOMMISSION = "baseline:legacy:decommission"
 
-# Canonical vocabulary of valid baseline permissions (Phase H2.5-D.1-A.3)
+# Generic configuration revision permissions (H2.5-D.2.3.15 §4.2)
+PERMISSION_CONFIG_MUTATE = "config:mutate"
+PERMISSION_CONFIG_ROLLBACK = "config:rollback"
+
+# Canonical vocabulary of valid permissions (Phase H2.5-D.1-A.3 + D.2.3.15)
 VALID_BASELINE_PERMISSIONS: set[str] = {
     PERMISSION_BASELINE_CANDIDATE_CREATE,
     PERMISSION_BASELINE_PROMOTE,
     PERMISSION_BASELINE_DEACTIVATE,
     PERMISSION_BASELINE_LEGACY_DECOMMISSION,
+    PERMISSION_CONFIG_MUTATE,
+    PERMISSION_CONFIG_ROLLBACK,
 }
 
 # Restricted roles that are strictly prohibited from exercising baseline mutation permissions
 RESTRICTED_ROLES: set[str] = {"viewer", "guest"}
 
 # Canonical role-to-permission mapping enforcing explicit positive authorization (H2.5-D.1-A.3)
+# 'operator' is the role of the single local token holder, so it must be able to run the
+# full legacy decommission ceremony as well.
 ROLE_PERMISSIONS_CATALOG: dict[str, set[str]] = {
     "operator": {
         PERMISSION_BASELINE_CANDIDATE_CREATE,
         PERMISSION_BASELINE_PROMOTE,
         PERMISSION_BASELINE_DEACTIVATE,
+        PERMISSION_BASELINE_LEGACY_DECOMMISSION,
+        PERMISSION_CONFIG_MUTATE,
+        PERMISSION_CONFIG_ROLLBACK,
     },
     "governance_officer": {
         PERMISSION_BASELINE_CANDIDATE_CREATE,
         PERMISSION_BASELINE_PROMOTE,
         PERMISSION_BASELINE_DEACTIVATE,
         PERMISSION_BASELINE_LEGACY_DECOMMISSION,
+        PERMISSION_CONFIG_MUTATE,
+        PERMISSION_CONFIG_ROLLBACK,
     },
     "lead_engineer": {
         PERMISSION_BASELINE_CANDIDATE_CREATE,
         PERMISSION_BASELINE_PROMOTE,
+        PERMISSION_CONFIG_MUTATE,
+        PERMISSION_CONFIG_ROLLBACK,
     },
     "promoter": {
         PERMISSION_BASELINE_PROMOTE,
@@ -2905,6 +2956,7 @@ ROLE_PERMISSIONS_CATALOG: dict[str, set[str]] = {
     },
     "author": {
         PERMISSION_BASELINE_CANDIDATE_CREATE,
+        PERMISSION_CONFIG_MUTATE,
     },
     "viewer": set(),
     "guest": set(),
@@ -3153,6 +3205,9 @@ get_candidate_operator = require_permission(PERMISSION_BASELINE_CANDIDATE_CREATE
 get_promote_operator = require_permission(PERMISSION_BASELINE_PROMOTE)
 get_deactivate_operator = require_permission(PERMISSION_BASELINE_DEACTIVATE)
 get_authorized_operator = get_promote_operator  # Backwards compatibility alias
+get_decommission_operator = require_permission(PERMISSION_BASELINE_LEGACY_DECOMMISSION)
+get_config_mutate_operator = require_permission(PERMISSION_CONFIG_MUTATE)
+get_config_rollback_operator = require_permission(PERMISSION_CONFIG_ROLLBACK)
 get_transition_operator = require_permissions(
     PERMISSION_BASELINE_LEGACY_DECOMMISSION,
     PERMISSION_BASELINE_PROMOTE,
@@ -3437,6 +3492,66 @@ def issue_transition_challenge_endpoint(
                 "gating_reasons": exc.gating_reasons,
             },
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/workspaces/{workspace_id}/harness/baseline/legacy/decommission/preview")
+def preview_legacy_decommission_endpoint(
+    workspace_id: str,
+    anchor_resource_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.5-D.2.3.13: Side-effect-free preview of legacy H1 baseline decommission eligibility."""
+    try:
+        return preview_legacy_decommission(db, workspace_id, anchor_resource_id=anchor_resource_id)
+    except BaselineConflictError as exc:
+        raise _baseline_conflict_to_http(exc)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/legacy/decommission/challenge")
+def issue_legacy_decommission_challenge_endpoint(
+    workspace_id: str,
+    anchor_resource_id: str | None = Query(default=None),
+    actor: str = Depends(get_decommission_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.5-D.2.3.13: Issue a single-use challenge for legacy decommission (baseline:legacy:decommission)."""
+    try:
+        return issue_legacy_decommission_challenge(
+            db, workspace_id, actor=actor, anchor_resource_id=anchor_resource_id
+        )
+    except BaselineConflictError as exc:
+        raise _baseline_conflict_to_http(exc)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/workspaces/{workspace_id}/harness/baseline/legacy/decommission/confirm")
+def confirm_legacy_decommission_endpoint(
+    workspace_id: str,
+    req: LegacyDecommissionConfirmRequest,
+    anchor_resource_id: str | None = Query(default=None),
+    actor: str = Depends(get_decommission_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """H2.5-D.2.3.13: Consume the challenge and permanently decommission the legacy H1 baseline."""
+    try:
+        return confirm_legacy_decommission(
+            db,
+            workspace_id,
+            nonce=req.challenge_nonce,
+            target_digest=req.target_digest,
+            affirmation=req.affirmation_statement,
+            actor=actor,
+            anchor_resource_id=anchor_resource_id,
+        )
+    except LifecycleBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BaselineConflictError as exc:
+        raise _baseline_conflict_to_http(exc)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
