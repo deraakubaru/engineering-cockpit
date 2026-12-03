@@ -4,15 +4,23 @@ Aligned with Blueprint Section 6.2 & 9, ADR-017 (Read-Only Adapter), ADR-028 (Gi
 Never mutates working tree or .git/index (uses --no-optional-locks).
 """
 import hashlib
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
 from app.core.security import SENSITIVE_FILE_NAMES, sanitize_payload
 
 
+_SAFE_REF_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./~^@{}-]{0,199}$")
+
+
 def _run_git_readonly(repo_path: Path, args: list[str], timeout: int = 8) -> tuple[int, str]:
-    """Execute a strictly read-only git command with --no-optional-locks."""
-    cmd = ["git", "--no-optional-locks", "-C", str(repo_path), *args]
+    """Execute a strictly read-only git command with --no-optional-locks.
+
+    --literal-pathspecs stops caller-supplied paths such as '*env' or ':(icase).ENV'
+    from being expanded by git into protected files.
+    """
+    cmd = ["git", "--no-optional-locks", "--literal-pathspecs", "-C", str(repo_path), *args]
     try:
         proc = subprocess.run(
             cmd,
@@ -320,6 +328,12 @@ def inspect_git_diff(
     """
     if not repo_path.exists() or not (repo_path / ".git").exists():
         return {"available": False, "error": "Repository path or .git not found"}
+
+    # Refs are interpolated into git argv; a leading '-' would be parsed as an option
+    # (e.g. --output=<file>), so only plain ref names are accepted.
+    for ref in (base_ref, target_ref):
+        if ref is not None and (not _SAFE_REF_RE.match(ref) or ".." in ref):
+            return {"available": False, "error": f"Invalid git ref: {ref!r}"}
 
     if file_path:
         fname = Path(file_path).name

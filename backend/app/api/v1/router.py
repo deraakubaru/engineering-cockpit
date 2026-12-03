@@ -493,6 +493,39 @@ def preview_workspace_scan(
     return preview_scan_workspace_roots(db, req.root_paths)
 
 
+def _is_unc_path(raw: str) -> bool:
+    return raw.startswith(("\\\\", "//"))
+
+
+def _validate_new_member_path(raw: str | None, root_paths: list[str]) -> str:
+    """Reject member paths the runtime could later execute code from outside the workspace.
+
+    UNC shares are refused outright (they also leak NTLM credentials on access), and when
+    the workspace declares root paths, the member must resolve inside one of them.
+    """
+    if not raw:
+        return ""
+    candidate = raw.strip()
+    if _is_unc_path(candidate):
+        raise HTTPException(status_code=400, detail=f"UNC/network paths are not allowed: {candidate}")
+    p = Path(candidate)
+    if not p.is_absolute():
+        raise HTTPException(status_code=400, detail=f"Member physical_path must be absolute: {candidate}")
+    if root_paths:
+        resolved = p.resolve(strict=False)
+        for root in root_paths:
+            try:
+                resolved.relative_to(Path(root).resolve(strict=False))
+                return candidate
+            except ValueError:
+                continue
+        raise HTTPException(
+            status_code=400,
+            detail=f"Member physical_path is outside the workspace root paths: {candidate}",
+        )
+    return candidate
+
+
 @router.post("/workspaces")
 def create_workspace(req: WorkspaceCreateRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
     """ADR-005 & ADR-016: Explicitly register a new workspace with atomic membership commit."""
@@ -507,11 +540,16 @@ def create_workspace(req: WorkspaceCreateRequest, db: Session = Depends(get_db))
     if req.isolation_policy:
         iso_policy.update(req.isolation_policy)
 
+    clean_root_paths = [p.strip() for p in req.root_paths if p.strip()]
+    for rp in clean_root_paths:
+        if _is_unc_path(rp):
+            raise HTTPException(status_code=400, detail=f"UNC/network paths are not allowed: {rp}")
+
     ws = Workspace(
         name=req.name.strip(),
         slug=clean_slug,
         description=req.description.strip(),
-        root_paths=[p.strip() for p in req.root_paths if p.strip()],
+        root_paths=clean_root_paths,
         lifecycle_status="ACTIVE",
         isolation_policy=iso_policy,
     )
@@ -542,7 +580,7 @@ def create_workspace(req: WorkspaceCreateRequest, db: Session = Depends(get_db))
                         canonical_name=m.canonical_name or "unnamed-resource",
                         resource_type=m.resource_type,
                         fingerprint=m.discovered_fingerprint or f"fp_{m.canonical_name}_{now.timestamp()}",
-                        physical_path=m.physical_path or "",
+                        physical_path=_validate_new_member_path(m.physical_path, clean_root_paths),
                         registry_status="REGISTERED" if m.auto_register else "CANDIDATE",
                         metadata_json=m.metadata or {},
                         created_at=now,
@@ -2300,7 +2338,7 @@ def start_runtime_profile_endpoint(
 @router.post("/runtime/profiles/{profile_id}/stop")
 def stop_runtime_profile_endpoint(
     profile_id: str,
-    confirmed: bool = Query(default=True),
+    confirmed: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """ADR-029: Stop managed services in a Selective Runtime Profile."""

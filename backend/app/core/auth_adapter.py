@@ -552,6 +552,14 @@ _MUTATIVE_CONFIG_PATTERN = re.compile(
 )
 
 
+_ALLOWED_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+
+# The only tokenless POST allowed: read-only candidate validation (SEC-H25-09).
+_READONLY_POST_PATTERN = re.compile(
+    r"^(?:/api/v1)?/workspaces/[^/]+/harness/baseline/validate/?$"
+)
+
+
 class LocalAuthMiddleware:
     """
     ASGI Pure Middleware enforcing defense-in-depth:
@@ -582,8 +590,22 @@ class LocalAuthMiddleware:
             except ValueError:
                 if client_host in ("localhost", "127.0.0.1", "::1", "testclient"):
                     is_loopback = True
-        elif settings.testing or not client:
+        elif settings.testing:
             is_loopback = True
+
+        # DNS-rebinding guard: a page on evil.example that rebinds to 127.0.0.1 still
+        # sends its own hostname in Host, so only loopback hostnames are accepted.
+        # Non-loopback peers fall through to the explicit loopback rejection below.
+        if (
+            scope["type"] in ("http", "websocket")
+            and is_loopback
+            and not self._is_allowed_host(scope, client_host)
+        ):
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 4403, "reason": "Host not allowed"})
+            else:
+                await self._send_json(send, 403, "Access forbidden: Host header is not a loopback address.")
+            return
 
         if scope["type"] == "websocket":
             if not is_loopback:
@@ -671,6 +693,10 @@ class LocalAuthMiddleware:
                 return await self.app(scope, receive, send)
             else:
                 # Mutative methods (POST, PUT, PATCH, DELETE) without Bearer token (SEC-H25-09)
+                if method == "POST" and _READONLY_POST_PATTERN.match(path):
+                    # POST-shaped but read-only by contract (SEC-H25-09): viewer may call it.
+                    scope.setdefault("state", {})["user"] = None
+                    return await self.app(scope, receive, send)
                 if _MUTATIVE_BASELINE_PATTERN.match(path):
                     await self._send_json(
                         send,
@@ -685,11 +711,33 @@ class LocalAuthMiddleware:
                         "Authentication required: mutative configuration operations require a valid local operator Bearer token.",
                     )
                     return
-                # For non-governance local endpoints without token, do not assign operator identity
-                scope.setdefault("state", {})["user"] = None
-                return await self.app(scope, receive, send)
+                # Deny by default: every other mutation (runtime start/stop, actions, backups,
+                # workspaces, MCP calls...) also requires the operator token, so a local
+                # process or cross-site form POST cannot drive the API anonymously.
+                await self._send_json(
+                    send,
+                    401,
+                    "Authentication required: mutative operations require a valid local operator Bearer token.",
+                )
+                return
 
         return await self.app(scope, receive, send)
+
+    @staticmethod
+    def _is_allowed_host(scope: Scope, client_host: str | None) -> bool:
+        headers = dict(scope.get("headers", []))
+        host_val = headers.get(b"host", b"").decode("latin-1").strip().lower()
+        if not host_val:
+            return False
+        if host_val.startswith("["):
+            hostname = host_val[1:].split("]", 1)[0]
+        else:
+            hostname = host_val.rsplit(":", 1)[0] if host_val.count(":") == 1 else host_val
+        if hostname in _ALLOWED_HOSTNAMES:
+            return True
+        # Starlette's in-process TestClient uses Host 'testserver' with peer 'testclient';
+        # real sockets always carry an IP peer, so this cannot be reached over the network.
+        return hostname == "testserver" and client_host == "testclient"
 
     async def _send_json(self, send: Send, status: int, detail: str) -> None:
         body = json.dumps({"detail": detail}).encode("utf-8")

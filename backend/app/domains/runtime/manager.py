@@ -220,7 +220,11 @@ def _resolve_spawn_spec(resource: Resource, cur_state: ResourceCurrentState | No
         }
 
     # 4. Laravel / PHP Backend Services (:8000..8009)
-    repo_dir = Path(resource.physical_path or "")
+    raw_path = (resource.physical_path or "").strip()
+    if raw_path.startswith(("\\\\", "//")):
+        # Never execute repo scripts from a network share (remote code + NTLM leak).
+        raise ValueError(f"Refusing to spawn '{resource.canonical_name}' from a UNC/network path")
+    repo_dir = Path(raw_path)
     if (repo_dir / "artisan").is_file() and port:
         return {
             "port": int(port),
