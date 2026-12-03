@@ -84,7 +84,7 @@ backend/app/
   api/v1/router.py      all REST + SSE endpoints and the RBAC permission catalog
   core/                 config, auth middleware (auth_adapter.py), action risk policy
   adapters/             git, process and host wrappers (read-only git, no shell=True)
-  db/                   SQLAlchemy models and session (tables are created on startup)
+  db/                   SQLAlchemy models, session, and startup migrations (migrate.py)
   domains/
     discovery/          workspace scanner
     runtime/            service start/stop, runtime profiles, config revisions
@@ -122,3 +122,17 @@ Start with these, in order:
 
 The `PHASE_*` reports record what each phase delivered. Treat them as history: where a
 report and the code disagree, the code and its tests are authoritative.
+
+## Database migrations
+
+The schema is managed by Alembic (`backend/migrations/`). The backend applies pending
+migrations on startup; databases created before Alembic are stamped at `0001` first.
+After changing a model in `backend/app/db/models.py`:
+
+```powershell
+cd backend
+.\.venv\Scripts\alembic.exe revision --autogenerate -m "describe the change"
+# review the generated file in migrations/versions/, then restart the backend
+```
+
+`tests/test_db_migrations.py` fails if a model changes without a matching migration.

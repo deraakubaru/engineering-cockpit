@@ -12,17 +12,18 @@ from app.api.v1.router import router as api_v1_router
 from app.core.auth_adapter import LocalAuthMiddleware, SingleWorkerLock, local_token_manager
 from app.core.config import settings
 from app.db.models import AuditLog, EngineeringSession, HistoricalEvent, MonitoringSnapshot, Workspace
-from app.db.session import Base, SessionLocal, engine
+from app.db.migrate import run_migrations
+from app.db.session import SessionLocal, engine
 from app.domains.discovery.scanner import scan_workspace_roots
 from app.domains.monitoring.engine import monitoring_scheduler_loop, run_reconciliation_cycle
 
 
 def bootstrap_initial_workspace() -> None:
     """
-    Create tables and seed the initial 'Daily Ecosystem' workspace (C:\\laragon\\www)
+    Apply schema migrations and seed the initial 'Daily Ecosystem' workspace (C:\\laragon\\www)
     ONLY on the first virgin install if no history or user actions exist yet.
     """
-    Base.metadata.create_all(bind=engine)
+    run_migrations(engine)
     db = SessionLocal()
     try:
         has_history = db.query(AuditLog).first() is not None or db.query(HistoricalEvent).first() is not None
