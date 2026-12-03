@@ -64,3 +64,16 @@ def test_run_migrations_is_idempotent(tmp_path: Path) -> None:
 def test_baseline_revision_exists() -> None:
     versions = Path(__file__).resolve().parents[1] / "migrations" / "versions"
     assert any(p.name.startswith(f"{BASELINE_REVISION}_") for p in versions.glob("*.py"))
+
+
+def test_empty_alembic_version_table_is_treated_as_unstamped(tmp_path: Path) -> None:
+    """An interrupted stamp can leave alembic_version with no rows; startup must not re-create tables."""
+    eng = _engine(tmp_path / "half_stamped.sqlite3")
+    Base.metadata.create_all(bind=eng)
+    with eng.begin() as conn:
+        conn.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)"))
+
+    run_migrations(eng)
+
+    assert _current_revision(eng) is not None
+    eng.dispose()

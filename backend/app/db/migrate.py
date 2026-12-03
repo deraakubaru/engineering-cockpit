@@ -41,8 +41,10 @@ def run_migrations(bind: Engine | None = None) -> None:
         cfg.attributes["connection"] = conn
         tables = set(inspect(conn).get_table_names())
         known = set(Base.metadata.tables)
-        if "alembic_version" not in tables and tables & known:
-            diffs = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+        ctx = MigrationContext.configure(conn)
+        # An empty alembic_version (e.g. left by an interrupted stamp) counts as unstamped too.
+        if ctx.get_current_revision() is None and tables & known:
+            diffs = compare_metadata(ctx, Base.metadata)
             if diffs:
                 logger.warning(
                     "Pre-Alembic database differs from the models in %d place(s); "
