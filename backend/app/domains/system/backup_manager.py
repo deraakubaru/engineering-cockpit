@@ -95,8 +95,14 @@ def create_verified_backup(reason: str = "Manual user backup") -> dict[str, Any]
     Create a consistent SQLite online backup from the active WAL database,
     write a SHA-256 metadata manifest, and immediately run recovery verification (ADR-039).
     """
-    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    # Microsecond timestamp plus a collision counter: a second-resolution name let the
+    # pre-restore safety snapshot overwrite the very backup being restored.
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
     dest = settings.backup_dir / f"cockpit_backup_{ts}.sqlite3"
+    n = 1
+    while dest.exists() or dest.with_suffix(".json").exists():
+        dest = settings.backup_dir / f"cockpit_backup_{ts}_{n}.sqlite3"
+        n += 1
 
     src_conn = sqlite3.connect(str(settings.db_path))
     dst_conn = sqlite3.connect(str(dest))

@@ -20,14 +20,14 @@ Bagian di bawah (Section 1–3) adalah rencana awal tanggal 10 November 2026. Ko
 | Phase C (C0–C3) | Workflow terintegrasi: scoping per workspace, Pre-Flight runner, evidence sesi, E2E test | **Selesai** (12 Nov) |
 | Phase H1–H2.4 (Domain G) | Harness mapping, extractor HTTP/DB/env, unified drift classifier | **Selesai** (18 Nov) |
 | Phase H2.5 (Domain G) | Baseline lifecycle (candidate → validate → promote → deactivate), local auth adapter, RBAC, legacy decommission | **Selesai di backend**. Belum ada UI untuk baseline/harness |
-| Audit 1–3 Des | Token wajib untuk semua mutasi, guard `Host`, validasi path & git ref, RBAC config ditegakkan, route decommission ditambahkan, log butuh token | **Selesai** (branch `phase-h2-5-governance-and-auth`) |
+| Audit 1–3 Des | Token wajib untuk semua mutasi, guard `Host`, validasi path & git ref, RBAC config ditegakkan, route decommission ditambahkan, log butuh token | **Selesai** (merged ke `main`, PR #1) |
 | Phase 6 | Team readiness & multi-user | Belum dimulai |
 
 **Pekerjaan terbuka:**
 - UI frontend untuk harness mapping & baseline lifecycle (API sudah ada, frontend belum memakainya).
 - ~~Migrasi skema database~~ (selesai 3 Des: Alembic, baseline `0001`).
 - Memecah file besar: ~~`router.py`~~ (selesai 3 Des: 13 modul di `api/v1/routes/`), `baseline_service.py` (±3,1 rb), ~~`App.tsx`~~ (selesai 3 Des: 575 baris + `shell/` & `views/`, ditambah 8 tes App).
-- Tes untuk modul yang belum punya tes langsung: `monitoring`, `logs`, `sessions`, `backup_manager`, `mcp_server`.
+- ~~Tes untuk modul yang belum punya tes langsung: `monitoring`, `logs`, `sessions`, `backup_manager`, `mcp_server`~~ (selesai 3 Des: 91 tes baru, sekaligus memperbaiki 4 bug yang ditemukan tes: token `Bearer` bocor di redaksi log, update sesi bisa menautkan resource dari workspace lain, restore backup bisa tertimpa snapshot pengamannya sendiri, dan ring buffer snapshot menyimpan satu baris lebih).
 
 > Catatan: laporan `PHASE_*` adalah catatan historis. Bila laporan dan kode berbeda, kode dan tesnya yang berlaku (contoh: laporan D2.3.15 menyatakan RBAC config sudah ditegakkan padahal baru diimplementasikan pada audit 3 Des).
 
