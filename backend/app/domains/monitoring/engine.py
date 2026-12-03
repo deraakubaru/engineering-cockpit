@@ -138,7 +138,9 @@ def run_reconciliation_cycle(
             )
         )
 
-        # Prune old snapshots beyond max_snapshots_per_resource (ADR-019 bounded storage)
+        # Prune old snapshots beyond max_snapshots_per_resource (ADR-019 bounded storage).
+        # Flush first: sessions use autoflush=False, so the new row would not be counted.
+        db.flush()
         total_snaps = db.query(MonitoringSnapshot).count()
         if total_snaps > settings.max_snapshots_per_resource:
             excess = total_snaps - settings.max_snapshots_per_resource

@@ -15,8 +15,11 @@ from app.core.security import sanitize_payload
 from app.core.workspace_scope import get_resource_workspace_map, resolve_workspace_resource_ids
 from app.db.models import Resource
 
+# An optional auth scheme ("Bearer ", "Basic ", "Token ") is part of the key prefix;
+# otherwise only the scheme word gets redacted and the credential after it leaks.
 SECRET_INLINE_RE = re.compile(
-    r"((?:password|passwd|secret|token|api[_-]?key|private[_-]?key|jwt|authorization)\s*[:=]\s*)(['\"]?)([^'\"\s,;]+)\2",
+    r"((?:password|passwd|secret|token|api[_-]?key|private[_-]?key|jwt|authorization)\s*[:=]\s*"
+    r"(?:(?:bearer|basic|token)\s+)?)(['\"]?)([^'\"\s,;]+)\2",
     re.IGNORECASE,
 )
 
@@ -34,8 +37,10 @@ def get_logs_dir() -> Path:
 
 def redact_log_line(line: str) -> str:
     """ADR-034: Scrub inline secrets, tokens, and connection passwords from a raw log line."""
-    scrubbed = SECRET_INLINE_RE.sub(r"\1\2[REDACTED_BY_ADR_034]\2", line)
-    return str(sanitize_payload(scrubbed))
+    # Generic Bearer / URL-credential scrubbing runs first so quoted forms such as
+    # 'Authorization: "Bearer <tok>"' are covered as well.
+    scrubbed = str(sanitize_payload(line))
+    return SECRET_INLINE_RE.sub(r"\1\2[REDACTED_BY_ADR_034]\2", scrubbed)
 
 
 def classify_line_severity(line: str) -> str:

@@ -318,7 +318,9 @@ def record_agent_interaction(
     )
     history.append(entry)
     s.agent_prompt_history = history
-    s.git_branch_snapshot = _capture_resources_context(db, s.active_resource_ids or [])
+    s.git_branch_snapshot = _capture_resources_context(
+        db, s.active_resource_ids or [], workspace_id=s.workspace_id
+    )
 
     db.add(
         HistoricalEvent(
@@ -349,8 +351,10 @@ def update_session_lifecycle(
     if handoff_notes is not None:
         s.handoff_notes = str(sanitize_payload(handoff_notes))
     if active_resource_ids is not None:
-        s.active_resource_ids = active_resource_ids
-        s.git_branch_snapshot = _capture_resources_context(db, active_resource_ids)
+        # Same workspace boundary as create_contextual_session: only in-scope ids are linked.
+        snapshot = _capture_resources_context(db, active_resource_ids, workspace_id=s.workspace_id)
+        s.active_resource_ids = snapshot["captured_resource_ids"]
+        s.git_branch_snapshot = snapshot
     if status == "COMPLETED":
         s.ended_at = datetime.now(timezone.utc)
     db.commit()

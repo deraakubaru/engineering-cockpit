@@ -28,6 +28,17 @@ def db_session(tmp_path: Path) -> Generator[Session, None, None]:
         test_engine.dispose()
 
 
+@pytest.fixture()
+def isolated_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point settings.data_dir (logs, backups, db_path, test history) at a per-test temp dir."""
+    from app.core.config import settings
+
+    data_dir = tmp_path / "cockpit_data"
+    data_dir.mkdir()
+    monkeypatch.setattr(settings, "data_dir", data_dir)
+    return data_dir
+
+
 TEST_OPERATOR_TOKEN = "test-operator-token-not-a-secret"
 
 
