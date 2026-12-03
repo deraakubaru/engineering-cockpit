@@ -37,7 +37,9 @@ class StructuralValidationError(ValueError):
 
 # Canonical Taxonomy Enums
 VALID_SEVERITIES = frozenset({"CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"})
-VALID_CONFIDENCES = frozenset({"CONFIRMED", "NEEDS_REVIEW", "UNSUPPORTED"})
+# UNVERIFIED is emitted by the unified classifier and handled by baseline gating;
+# without it, digests over unverified scopes could never be computed.
+VALID_CONFIDENCES = frozenset({"CONFIRMED", "NEEDS_REVIEW", "UNSUPPORTED", "UNVERIFIED"})
 VALID_RELATIONSHIP_TYPES = frozenset({"DEPENDS_ON", "EXPOSES", "HOSTED_ON", "MEMBER_OF"})
 VALID_ASSOCIATION_TYPES = frozenset({"PRIMARY", "SHARED", "ENVIRONMENT", "DATABASE", "GATEWAY"})
 VALID_SCOPE_TYPES = frozenset({"CLASSIFICATION_SCOPE", "FINDING_SCOPE"})

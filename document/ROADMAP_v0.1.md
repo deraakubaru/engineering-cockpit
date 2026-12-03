@@ -25,7 +25,9 @@ Bagian di bawah (Section 1–3) adalah rencana awal tanggal 10 November 2026. Ko
 
 **Pekerjaan terbuka:**
 - ~~UI frontend untuk harness mapping & baseline lifecycle~~ (selesai 3 Des: tab Baseline Lifecycle, Harness Mapping, Drift Findings; retire legacy H1 via challenge).
-- UI lanjutan baseline: membuat *drift acceptance record* & *evidence acknowledgment* (tanpa ini promosi di workspace dengan temuan HIGH/unverified selalu BLOCKED), dan jalur transisi atomik legacy → modern (`transition-challenge` / `transition/confirm`).
+- ~~UI *drift acceptance record* & *evidence acknowledgment*~~ (selesai 3 Des: review drift per scope; record dibangun server lewat `review-plan` + `candidate-with-review`, terkunci ke jumlah & digest temuan yang direview; terbukti lolos gating pada salinan data workspace nyata).
+- Jalur transisi atomik legacy → modern di UI (`transition-challenge` / `transition/confirm`). Sementara legacy di-retire lewat decommission.
+- Classifier kadang mengisi `confidence` dengan nilai severity (`HIGH`) — perlu dirapikan di sumber extractor.
 - ~~Migrasi skema database~~ (selesai 3 Des: Alembic, baseline `0001`).
 - Memecah file besar: ~~`router.py`~~ (selesai 3 Des: 13 modul di `api/v1/routes/`), `baseline_service.py` (±3,1 rb), ~~`App.tsx`~~ (selesai 3 Des: 575 baris + `shell/` & `views/`, ditambah 8 tes App).
 - ~~Tes untuk modul yang belum punya tes langsung: `monitoring`, `logs`, `sessions`, `backup_manager`, `mcp_server`~~ (selesai 3 Des: 91 tes baru, sekaligus memperbaiki 4 bug yang ditemukan tes: token `Bearer` bocor di redaksi log, update sesi bisa menautkan resource dari workspace lain, restore backup bisa tertimpa snapshot pengamannya sendiri, dan ring buffer snapshot menyimpan satu baris lebih).
