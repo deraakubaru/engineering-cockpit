@@ -68,6 +68,7 @@ Paste it into the **Operator Authentication** dialog in the UI. It is kept in
 
 ```powershell
 cd backend;  .\.venv\Scripts\python.exe -m pytest -q   # about 2–4 minutes
+cd backend;  .\.venv\Scripts\python.exe -m ruff check app tests   # lint (not clean yet)
 cd frontend; npm test; npx tsc -b --noEmit
 ```
 
