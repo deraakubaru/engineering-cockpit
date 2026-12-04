@@ -220,7 +220,7 @@ The architecture must allow future:
 ### 9.1 Core Safety Rules
 - Monitoring operations default to read-only.
 - No automatic Git mutations.
-  - **Amendment (2026-12-04):** Two Git state changes are permitted, both only when the operator presses a button: (1) a branch switch on the Repositories page (`POST /resources/{id}/git/checkout`), which refuses a repository with uncommitted changes and never stashes or discards work; (2) Send to agent, which creates a new `git worktree` and branch for the agent and never touches the repository's own checkout. Every attempt to switch a branch or start an agent run, succeeded or refused, is written to the audit log. Automatic or background Git mutation remains prohibited.
+  - **Amendment (2026-12-04):** Three Git-related state changes are permitted, both only when the operator presses a button: (1) a branch switch on the Repositories page (`POST /resources/{id}/git/checkout`), which refuses a repository with uncommitted changes and never stashes or discards work; (2) Send to agent, which creates a new `git worktree` and branch for the agent and never touches the repository's own checkout. (3) Clone a GitHub repository, or register a folder, inside a workspace root (`POST /workspaces/{id}/repositories/clone` and `/register`), only from the Repositories page. Every attempt to switch a branch, start an agent run, clone, or register, succeeded or refused, is written to the audit log. Automatic or background Git mutation remains prohibited.
 - No destructive filesystem operations.
 - No automatic dependency installation.
 - No automatic database migrations.

@@ -35,11 +35,13 @@ import { ArrowLeft, Copy, FolderGit2, Search } from 'lucide-react';
 import { describeApiError } from '../lib/api';
 import { repoApi, type RepoBranches, type RepoService } from '../lib/repos';
 import type { ResourceItem } from '../shell/types';
+import { RepoProvisionPanel } from '../components/RepoProvisionPanel';
 
 export interface RepoControlViewProps {
   repos: ResourceItem[];
   hasOperatorToken: boolean;
   onRequestAuth: () => void;
+  onReposChanged?: () => void | Promise<void>;
 }
 
 interface RepoState {
@@ -332,7 +334,7 @@ export function matchesRepoQuery(repo: ResourceItem, query: string): boolean {
 }
 
 /** Repositories: a grid of cards with quick actions; "Buka" opens one repo's page. */
-export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOperatorToken, onRequestAuth }) => {
+export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOperatorToken, onRequestAuth, onReposChanged }) => {
   const [openId, setOpenId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<RepoSort>('name');
@@ -393,6 +395,7 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
           <option value="recent">Terakhir dibuka</option>
           <option value="frequent">Paling sering dibuka</option>
         </select>
+        <RepoProvisionPanel onChanged={() => onReposChanged?.()} />
         <label className="relative w-72 max-w-full">
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input

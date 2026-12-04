@@ -548,6 +548,7 @@ export default function App() {
               repos={resources.filter((r) => r.resource_type === 'REPOSITORY')}
               hasOperatorToken={auth.hasOperatorToken}
               onRequestAuth={auth.openAuthModal}
+              onReposChanged={() => loadDomainData()}
             />
           )}
 
