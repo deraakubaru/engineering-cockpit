@@ -18,7 +18,6 @@ const open = async (branches: RepoBranches, hasOperatorToken = true) => {
   });
   const onRequestAuth = vi.fn();
   render(<RepoControlView repos={[repo]} hasOperatorToken={hasOperatorToken} onRequestAuth={onRequestAuth} />);
-  fireEvent.click(screen.getByRole('button', { name: /backend-wms-daily/ }));
   await screen.findByRole('combobox', { name: 'Branch untuk backend-wms-daily' });
   return { onRequestAuth };
 };
@@ -30,7 +29,7 @@ describe('RepoControlView', () => {
     await open(clean);
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Branch untuk backend-wms-daily' }), { target: { value: 'feat-x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ganti branch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ganti' }));
 
     await waitFor(() => expect(checkout).toHaveBeenCalledWith('r1', 'feat-x'));
     expect(await screen.findByText('Sekarang di feat-x')).toBeInTheDocument();
@@ -42,20 +41,20 @@ describe('RepoControlView', () => {
     await open(clean);
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Branch untuk backend-wms-daily' }), { target: { value: 'feat-x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ganti branch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ganti' }));
 
     expect(checkout).not.toHaveBeenCalled();
   });
 
   it('blocks switching while the working tree has uncommitted changes', async () => {
     await open(dirty);
-    expect(screen.getByRole('button', { name: 'Ganti branch' })).toBeDisabled();
-    expect(screen.getByText(/Commit atau stash perubahan dulu/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ganti' })).toBeDisabled();
+    expect(screen.getByText(/Ada perubahan belum di-commit/)).toBeInTheDocument();
   });
 
   it('disables branch and service controls without the operator key', async () => {
     await open(clean, false);
-    expect(screen.getByRole('button', { name: 'Ganti branch' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Ganti' })).toBeDisabled();
     const service = screen.getByTestId('repo-backend-wms-daily');
     expect(within(service).getByRole('button', { name: 'Start' })).toBeDisabled();
     expect(within(service).getByRole('button', { name: 'Stop' })).toBeDisabled();
@@ -68,7 +67,7 @@ describe('RepoControlView', () => {
     await open(clean);
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Branch untuk backend-wms-daily' }), { target: { value: 'feat-x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ganti branch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ganti' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Commit or stash them yourself');
   });
