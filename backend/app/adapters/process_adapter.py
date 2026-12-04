@@ -24,12 +24,24 @@ def _ledger_path() -> Path:
     return settings.data_dir / "managed_processes.json"
 
 
+# Entries dropped while loading the ledger (process gone, or PID reused). Drained by pop_vanished_services().
+_VANISHED: list[dict[str, Any]] = []
+
+
+def pop_vanished_services() -> list[dict[str, Any]]:
+    """Return and clear the managed entries that disappeared since the last call."""
+    global _VANISHED
+    _load_managed_ledger()
+    out, _VANISHED = _VANISHED, []
+    return out
+
+
 def _load_managed_ledger() -> dict[int, dict[str, Any]]:
     """
     ADR-029 & Blueprint 6.3: Re-attach to Cockpit-spawned processes across Cockpit restarts
     by verifying both PID and OS process creation timestamp (preventing PID reuse false positives).
     """
-    global _CACHE_LOADED, _MANAGED_PIDS_CACHE
+    global _CACHE_LOADED, _MANAGED_PIDS_CACHE, _VANISHED
     path = _ledger_path()
     valid_entries: dict[int, dict[str, Any]] = {}
     if path.exists():
@@ -37,18 +49,25 @@ def _load_managed_ledger() -> dict[int, dict[str, Any]]:
             raw = json.loads(path.read_text(encoding="utf-8"))
             for pid_str, info in raw.items():
                 pid = int(pid_str)
+                alive_same = False
                 if psutil.pid_exists(pid):
                     try:
                         p = psutil.Process(pid)
                         recorded_ct = float(info.get("create_time", 0.0))
-                        if recorded_ct == 0.0 or abs(p.create_time() - recorded_ct) < 2.0:
-                            valid_entries[pid] = info
+                        alive_same = recorded_ct == 0.0 or abs(p.create_time() - recorded_ct) < 2.0
                     except Exception:
-                        pass
+                        alive_same = False
+                if alive_same:
+                    valid_entries[pid] = info
+                else:
+                    _VANISHED.append({"pid": pid, **info})
         except Exception:
             pass
     _MANAGED_PIDS_CACHE = valid_entries
     _CACHE_LOADED = True
+    if path.exists() and any(v.get("pid") not in valid_entries for v in _VANISHED):
+        # Persist the cleanup so a vanished entry is reported once, not on every load.
+        _save_managed_ledger()
     return _MANAGED_PIDS_CACHE
 
 

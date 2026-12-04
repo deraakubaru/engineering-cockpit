@@ -311,7 +311,30 @@ def run_reconciliation_cycle(
 def _run_scheduled_reconcile(include_git: bool) -> None:
     """Execute one scheduled reconciliation cycle inside a worker thread (non-overlapping)."""
     with SessionLocal() as db:
+        record_vanished_services(db)
         run_reconciliation_cycle(db, include_git=include_git, wait_for_lock=False)
+
+
+def record_vanished_services(db) -> int:
+    """Write a SERVICE_EXITED event for every Cockpit-managed service that is no longer running."""
+    from app.adapters.process_adapter import pop_vanished_services
+    from app.db.models import HistoricalEvent
+
+    gone = pop_vanished_services()
+    for entry in gone:
+        port = entry.get("port")
+        db.add(HistoricalEvent(
+            resource_id=entry.get("resource_id"),
+            event_type="SERVICE_EXITED",
+            severity="WARNING",
+            summary=f"{entry.get('command_summary', 'Managed process')} stopped (PID {entry.get('pid')}"
+                    + (f", port {port}" if port else "") + ")",
+            payload={"pid": entry.get("pid"), "port": port, "log_file": entry.get("log_file"),
+                     "started_at": entry.get("started_at")},
+        ))
+    if gone:
+        db.commit()
+    return len(gone)
 
 
 async def monitoring_scheduler_loop(stop_event: asyncio.Event) -> None:
