@@ -46,6 +46,7 @@ from app.api.v1.routes import (
     sessions,
     system,
     workspaces,
+    work_tasks,
 )
 from app.api.v1.routes.overview import get_engineering_overview  # noqa: F401  (used by the CLI)
 from app.api.v1.routes.registry import (  # noqa: F401  (used by the CLI)
@@ -70,5 +71,6 @@ for _module in (
     logs,
     quality,
     governance,
+    work_tasks,
 ):
     router.include_router(_module.router)

@@ -1,5 +1,6 @@
 import React from 'react';
 import type { NavDomain } from '../shell/types';
+import { WorkTasksPanel } from '../components/WorkTasksPanel';
 
 export interface WorkinViewProps {
   overview: any | null;
@@ -48,10 +49,9 @@ export const WorkinView: React.FC<WorkinViewProps> = ({ overview, onNavigate }) 
         </p>
       </div>
 
+      <WorkTasksPanel />
+
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        <Panel title="Lanjut dari sini" hint="Tugas yang lagi kamu claim dan run agent terakhir." placeholder>
-          <div className="text-xs text-slate-500">Akan diisi dari tugas dan run agent yang belum selesai.</div>
-        </Panel>
 
         <Panel title="Service">
           <div className="text-2xl font-bold text-slate-100">

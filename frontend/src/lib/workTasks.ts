@@ -1,0 +1,37 @@
+/** Work tasks: receive, edit, and move through the stages (backend domains/tasks/work_tasks.py). */
+import { apiGet, apiPost, apiPatch } from './api';
+
+export interface WorkTask {
+  id: string;
+  reference: string | null;
+  title: string;
+  description: string;
+  stage: string;
+  stage_index: number;
+  stage_count: number;
+  next_step: string;
+  can_advance: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+  submitted_at: string | null;
+  history: { from: string; to: string; at: string }[];
+}
+
+export interface WorkTaskList {
+  tasks: WorkTask[];
+  stages: string[];
+}
+
+export const workTaskApi = {
+  list: (includeDone = false) => apiGet<WorkTaskList>(`/work-tasks${includeDone ? '?include_done=true' : ''}`),
+  create: (body: { title: string; reference?: string; description?: string }) => apiPost<WorkTask>('/work-tasks', body),
+  update: (id: string, body: { title?: string; reference?: string; description?: string }) =>
+    apiPatch<WorkTask>(`/work-tasks/${encodeURIComponent(id)}`, body),
+  changeStage: (id: string, stage: string) => apiPost<WorkTask>(`/work-tasks/${encodeURIComponent(id)}/stage`, { stage }),
+};
+
+/** Stage label shown to the operator, e.g. SOLUSI_AWAL -> "Solusi awal". */
+export function stageLabel(stage: string): string {
+  const text = stage.toLowerCase().replace(/_/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { WorkinView } from '../WorkinView';
+import { workTaskApi } from '../../lib/workTasks';
 
 const overview = {
   counts: { running_services: 2, total_services: 5 },
@@ -11,6 +12,10 @@ const overview = {
 };
 
 describe('WorkinView', () => {
+  beforeEach(() => {
+    vi.spyOn(workTaskApi, 'list').mockResolvedValue({ tasks: [], stages: [] });
+  });
+
   it('shows real numbers and marks the placeholders', () => {
     render(<WorkinView overview={overview} onNavigate={vi.fn()} />);
     expect(screen.getByText('2')).toBeInTheDocument();
