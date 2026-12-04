@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { apiGet, describeApiError } from '../lib/api';
 import { workTaskApi, type SolutionPromptInput } from '../lib/workTasks';
 import type { ResourceItem } from '../shell/types';
+import { RepoPicker } from './RepoPicker';
 
 interface EvidenceDraft {
   label: string;
@@ -26,9 +27,6 @@ export const SolutionPromptPanel: React.FC<{ taskId: string }> = ({ taskId }) =>
       .then(setRepos)
       .catch((err) => setError(describeApiError(err)));
   }, []);
-
-  const toggleRepo = (name: string) =>
-    setPicked((cur) => (cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]));
 
   const build = async () => {
     setBusy(true);
@@ -62,15 +60,7 @@ export const SolutionPromptPanel: React.FC<{ taskId: string }> = ({ taskId }) =>
 
       <div className="space-y-2">
         <div className="text-[11px] font-semibold text-slate-300">Repo terkait</div>
-        <div className="flex flex-wrap gap-2">
-          {repos.map((r) => (
-            <label key={r.id} className="flex items-center gap-1.5 text-xs text-slate-300">
-              <input type="checkbox" checked={picked.includes(r.canonical_name)} onChange={() => toggleRepo(r.canonical_name)} />
-              {r.canonical_name}
-            </label>
-          ))}
-          {repos.length === 0 && <span className="text-xs text-slate-500">Belum ada repo terdaftar.</span>}
-        </div>
+        <RepoPicker repos={repos} selected={picked} onChange={setPicked} />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

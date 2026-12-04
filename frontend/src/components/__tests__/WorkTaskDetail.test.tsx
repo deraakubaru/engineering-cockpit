@@ -26,7 +26,6 @@ describe('WorkTaskDetail', () => {
 
     expect(await screen.findByRole('heading', { name: 'Fix export' })).toBeInTheDocument();
     expect(screen.getByText(/Tahap 2 dari 8/)).toBeInTheDocument();
-    expect(screen.getByText(/Diterima → Solusi awal/)).toBeInTheDocument();
     expect(screen.getAllByText('akan dibahas')).toHaveLength(3);
   });
 

@@ -15,7 +15,8 @@ describe('SolutionPromptPanel', () => {
     const build = vi.spyOn(workTaskApi, 'solutionPrompt').mockResolvedValue({ prompt: '# Tugas\nisi', repos: ['web-daily'] });
     render(<SolutionPromptPanel taskId="t1" />);
 
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'web-daily' }));
+    fireEvent.change(await screen.findByLabelText('Cari repo'), { target: { value: 'web' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ web-daily' }));
     fireEvent.change(screen.getByLabelText('Modul'), { target: { value: 'Export' } });
     fireEvent.change(screen.getByLabelText('Kendala'), { target: { value: 'jangan ubah skema' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tambah bukti' }));

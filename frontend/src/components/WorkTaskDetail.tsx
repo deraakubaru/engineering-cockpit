@@ -127,21 +127,6 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
           </section>
 
 
-          <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-2">
-            <h2 className="text-sm font-semibold text-slate-200">Riwayat tahap</h2>
-            {task.history.length === 0 ? (
-              <div className="text-xs text-slate-500">Belum ada perpindahan tahap.</div>
-            ) : (
-              <ul className="space-y-1">
-                {task.history.map((h, i) => (
-                  <li key={i} className="text-[11px] text-slate-400">
-                    {new Date(h.at).toLocaleString()} · {stageLabel(h.from)} → {stageLabel(h.to)}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
           {editing && (
             <div
               className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
