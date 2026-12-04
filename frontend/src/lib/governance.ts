@@ -2,7 +2,7 @@
  * Typed client for the Domain G harness & baseline API (ADR-059 / ADR-060).
  * Shapes mirror the dicts returned by backend/app/domains/governance/*.
  */
-import { apiGet, apiPost } from './api';
+import { apiDelete, apiGet, apiPost } from './api';
 
 // ---------------------------------------------------------------------------
 // Harness mapping
@@ -252,6 +252,30 @@ export const CANDIDATE_PROMOTION_WINDOW_SEC = 3600;
 
 const ws = (id: string) => `/workspaces/${encodeURIComponent(id)}/harness`;
 
+/** One drift scope as a work item. Status is derived by the server from the live audit. */
+export interface DriftTask {
+  scope_key: string;
+  kind: 'ACCEPT' | 'ACKNOWLEDGE' | null;
+  domain: string;
+  classification_code: string;
+  findings_count: number;
+  resources: string[];
+  samples: { title: string | null; resource: string | null; severity: string }[];
+  allowed_limitation_categories: string[];
+  prompt: string | null;
+  status: 'OPEN' | 'CLAIMED' | 'RESOLVED';
+  claimed_by: string | null;
+  claimed_at: string | null;
+}
+
+export interface DriftTaskList {
+  workspace_id: string;
+  evidence_digest: string;
+  hard_blockers: string[];
+  tasks: DriftTask[];
+  counts: Record<'OPEN' | 'CLAIMED' | 'RESOLVED', number>;
+}
+
 export const governanceApi = {
   mapping: (id: string) => apiGet<HarnessMapping>(`${ws(id)}/mapping`),
   blastRadius: (id: string, resourceId: string) =>
@@ -262,6 +286,13 @@ export const governanceApi = {
   history: (id: string) => apiGet<BaselineHistory>(`${ws(id)}/baseline/history`),
   createCandidate: (id: string, note: string) =>
     apiPost<CandidateBaseline>(`${ws(id)}/baseline/candidate`, { note }),
+  driftTasks: (id: string) => apiGet<DriftTaskList>(`${ws(id)}/drift-tasks`),
+  claimDriftTask: (id: string, scopeKey: string) =>
+    apiPost<{ scope_key: string; claimed_by: string; claimed_at: string }>(
+      `${ws(id)}/drift-tasks/${encodeURIComponent(scopeKey)}/claim`,
+    ),
+  releaseDriftTask: (id: string, scopeKey: string) =>
+    apiDelete<{ released: boolean }>(`${ws(id)}/drift-tasks/${encodeURIComponent(scopeKey)}/claim`),
   reviewPlan: (id: string) => apiGet<ReviewPlan>(`${ws(id)}/baseline/review-plan`),
   createReviewedCandidate: (
     id: string,
