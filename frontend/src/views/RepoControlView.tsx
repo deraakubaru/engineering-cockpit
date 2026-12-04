@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, FolderGit2 } from 'lucide-react';
+import { ArrowLeft, Copy, FolderGit2 } from 'lucide-react';
 import { describeApiError } from '../lib/api';
 import { repoApi, type RepoBranches, type RepoService } from '../lib/repos';
 import type { ResourceItem } from '../shell/types';
@@ -10,7 +10,7 @@ export interface RepoControlViewProps {
   onRequestAuth: () => void;
 }
 
-interface CardState {
+interface RepoState {
   branches?: RepoBranches;
   services?: RepoService[];
   selected?: string;
@@ -20,24 +20,15 @@ interface CardState {
   copied?: boolean;
 }
 
-const RepoCard: React.FC<{ repo: ResourceItem; hasOperatorToken: boolean; onRequestAuth: () => void }> = ({
-  repo,
-  hasOperatorToken,
-  onRequestAuth,
-}) => {
-  const [st, setSt] = useState<CardState>({});
-  const patch = (p: Partial<CardState>) => setSt((cur) => ({ ...cur, ...p }));
+/** Data and actions for one repository. Shared by the card and the detail page. */
+function useRepoState(repo: ResourceItem, hasOperatorToken: boolean) {
+  const [st, setSt] = useState<RepoState>({});
+  const patch = (p: Partial<RepoState>) => setSt((cur) => ({ ...cur, ...p }));
 
   const load = async () => {
     try {
       const [branches, services] = await Promise.all([repoApi.branches(repo.id), repoApi.services(repo.id)]);
-      setSt((cur) => ({
-        ...cur,
-        branches,
-        services: services.services,
-        selected: branches.current ?? cur.selected,
-        error: null,
-      }));
+      setSt((cur) => ({ ...cur, branches, services: services.services, selected: branches.current ?? cur.selected, error: null }));
     } catch (err) {
       patch({ error: describeApiError(err) });
     }
@@ -45,7 +36,7 @@ const RepoCard: React.FC<{ repo: ResourceItem; hasOperatorToken: boolean; onRequ
 
   useEffect(() => {
     void load();
-    // Loaded once per card; actions reload explicitly after they change something.
+    // Loaded once per repo; actions reload explicitly after they change something.
   }, [repo.id]);
 
   const switchBranch = async () => {
@@ -87,27 +78,47 @@ const RepoCard: React.FC<{ repo: ResourceItem; hasOperatorToken: boolean; onRequ
   const isBusy = !!st.busy;
   const dirty = !!st.branches?.dirty;
   const canSwitch = hasOperatorToken && !isBusy && !dirty && !!st.selected && st.selected !== st.branches?.current;
-  const service = st.services?.[0];
+  return { st, patch, switchBranch, serviceAction, copyPath, isBusy, dirty, canSwitch, service: st.services?.[0] };
+}
+
+type RepoModel = ReturnType<typeof useRepoState>;
+
+const BranchBadge: React.FC<{ branches?: RepoBranches }> = ({ branches }) => {
+  if (!branches) return null;
+  const dirty = branches.dirty;
+  return (
+    <span
+      className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${dirty ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-300'}`}
+      title={dirty ? `${branches.changed_files} file belum di-commit` : 'Bersih'}
+    >
+      {branches.current ?? 'detached'}
+      {dirty ? ` · ${branches.changed_files}` : ''}
+    </span>
+  );
+};
+
+const RepoCard: React.FC<{
+  repo: ResourceItem;
+  hasOperatorToken: boolean;
+  onRequestAuth: () => void;
+  onOpen: () => void;
+}> = ({ repo, hasOperatorToken, onRequestAuth, onOpen }) => {
+  const m = useRepoState(repo, hasOperatorToken);
+  const { st, isBusy, dirty, canSwitch, service } = m;
 
   return (
-    <div
-      className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 flex flex-col gap-3 min-w-0"
-      data-testid={`repo-${repo.canonical_name}`}
-    >
+    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 flex flex-col gap-3 min-w-0" data-testid={`repo-${repo.canonical_name}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <FolderGit2 className="w-4 h-4 text-slate-400 shrink-0" />
           <span className="text-sm font-semibold text-slate-100 truncate">{repo.canonical_name}</span>
         </div>
-        {st.branches && (
-          <span
-            className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${dirty ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-300'}`}
-            title={dirty ? `${st.branches.changed_files} file belum di-commit` : 'Bersih'}
-          >
-            {st.branches.current ?? 'detached'}
-            {dirty ? ` · ${st.branches.changed_files}` : ''}
-          </span>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          <BranchBadge branches={st.branches} />
+          <button onClick={onOpen} className="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">
+            Buka
+          </button>
+        </div>
       </div>
 
       <div className="flex items-center gap-2 min-w-0">
@@ -115,23 +126,15 @@ const RepoCard: React.FC<{ repo: ResourceItem; hasOperatorToken: boolean; onRequ
           {repo.physical_path ?? 'path belum diketahui'}
         </span>
         {repo.physical_path && (
-          <button onClick={() => void copyPath()} className="text-slate-400 hover:text-slate-200 shrink-0" aria-label="Copy path">
+          <button onClick={() => void m.copyPath()} className="text-slate-400 hover:text-slate-200 shrink-0" aria-label="Copy path">
             <Copy className="w-3 h-3" />
           </button>
         )}
         {st.copied && <span className="text-[10px] text-emerald-300 shrink-0">Copied</span>}
       </div>
 
-      {st.error && (
-        <div className="text-[11px] text-rose-300" role="alert">
-          {st.error}
-        </div>
-      )}
-      {st.message && (
-        <div className="text-[11px] text-emerald-300" role="status">
-          {st.message}
-        </div>
-      )}
+      {st.error && <div className="text-[11px] text-rose-300" role="alert">{st.error}</div>}
+      {st.message && <div className="text-[11px] text-emerald-300" role="status">{st.message}</div>}
       {dirty && <div className="text-[11px] text-amber-300">Ada perubahan belum di-commit. Ganti branch dinonaktifkan.</div>}
 
       <div className="mt-auto pt-2 border-t border-slate-800 space-y-2">
@@ -139,18 +142,16 @@ const RepoCard: React.FC<{ repo: ResourceItem; hasOperatorToken: boolean; onRequ
           <select
             aria-label={`Branch untuk ${repo.canonical_name}`}
             value={st.selected ?? ''}
-            onChange={(e) => patch({ selected: e.target.value })}
+            onChange={(e) => m.patch({ selected: e.target.value })}
             disabled={isBusy || !st.branches}
             className="bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-xs text-slate-200 min-w-0 flex-1"
           >
             {(st.branches?.branches ?? []).map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
+              <option key={b} value={b}>{b}</option>
             ))}
           </select>
           <button
-            onClick={() => void switchBranch()}
+            onClick={() => void m.switchBranch()}
             disabled={!canSwitch}
             className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40"
           >
@@ -164,7 +165,7 @@ const RepoCard: React.FC<{ repo: ResourceItem; hasOperatorToken: boolean; onRequ
             {(['start', 'stop', 'restart'] as const).map((action) => (
               <button
                 key={action}
-                onClick={() => void serviceAction(service, action)}
+                onClick={() => void m.serviceAction(service, action)}
                 disabled={!hasOperatorToken || isBusy}
                 className="px-2 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40"
               >
@@ -186,20 +187,137 @@ const RepoCard: React.FC<{ repo: ResourceItem; hasOperatorToken: boolean; onRequ
   );
 };
 
-/** One card per repository: path, branch, and quick actions on the card itself. */
-export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOperatorToken, onRequestAuth }) => (
-  <div className="space-y-4" data-testid="repo-control">
-    <div>
-      <h1 className="text-xl font-bold text-slate-100">Repositories</h1>
-      <p className="text-xs text-slate-400 mt-1">
-        Perubahan di repo nggak pernah otomatis. Ganti branch hanya jalan kalau kamu menekan tombolnya.
-      </p>
+/** One page per repository: full branch and service controls, with the path and state at the top. */
+const RepoDetail: React.FC<{
+  repo: ResourceItem;
+  hasOperatorToken: boolean;
+  onRequestAuth: () => void;
+  onBack: () => void;
+}> = ({ repo, hasOperatorToken, onRequestAuth, onBack }) => {
+  const m = useRepoState(repo, hasOperatorToken);
+  const { st, isBusy, dirty, canSwitch, service } = m;
+
+  return (
+    <div className="space-y-6" data-testid={`repo-detail-${repo.canonical_name}`}>
+      <button onClick={onBack} className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200">
+        <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke semua repository
+      </button>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <FolderGit2 className="w-5 h-5 text-slate-400" />
+        <h1 className="text-xl font-bold text-slate-100">{repo.canonical_name}</h1>
+        <BranchBadge branches={st.branches} />
+      </div>
+
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="text-xs text-slate-400 font-mono break-all">{repo.physical_path ?? 'path belum diketahui'}</span>
+        {repo.physical_path && (
+          <button onClick={() => void m.copyPath()} className="text-slate-400 hover:text-slate-200" aria-label="Copy path">
+            <Copy className="w-3.5 h-3.5" />
+          </button>
+        )}
+        {st.copied && <span className="text-[11px] text-emerald-300">Copied</span>}
+      </div>
+
+      {!hasOperatorToken && (
+        <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200 flex items-center justify-between gap-3">
+          <span>Ganti branch dan kontrol service butuh operator key.</span>
+          <button onClick={onRequestAuth} className="px-2.5 py-1 rounded-md bg-slate-800 text-slate-200">Masukkan key</button>
+        </div>
+      )}
+      {st.error && <div className="text-xs text-rose-300" role="alert">{st.error}</div>}
+      {st.message && <div className="text-xs text-emerald-300" role="status">{st.message}</div>}
+
+      <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-3">
+        <h2 className="text-sm font-semibold text-slate-200">Branch</h2>
+        <div className="text-xs text-slate-400">
+          Sekarang di <span className="font-mono text-slate-200">{st.branches?.current ?? 'detached'}</span>
+          {dirty && <span className="text-amber-300"> · {st.branches?.changed_files} file belum di-commit</span>}
+        </div>
+        {dirty && (
+          <div className="text-xs text-amber-300">
+            Commit atau stash perubahanmu dulu. Cockpit nggak akan membuang perubahan kamu.
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label={`Branch untuk ${repo.canonical_name}`}
+            value={st.selected ?? ''}
+            onChange={(e) => m.patch({ selected: e.target.value })}
+            disabled={isBusy || !st.branches}
+            className="bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200 min-w-[16rem]"
+          >
+            {(st.branches?.branches ?? []).map((b) => (
+              <option key={b} value={b}>{b}</option>
+            ))}
+          </select>
+          <button
+            onClick={() => void m.switchBranch()}
+            disabled={!canSwitch}
+            className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40"
+          >
+            {st.busy === 'checkout' ? 'Memindah…' : 'Ganti branch'}
+          </button>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-3">
+        <h2 className="text-sm font-semibold text-slate-200">Service</h2>
+        {!st.services ? (
+          <div className="text-xs text-slate-500">Memuat…</div>
+        ) : !service ? (
+          <div className="text-xs text-slate-500">Repo ini belum punya service yang terhubung.</div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-300 font-mono">{service.canonical_name}</span>
+            {(['start', 'stop', 'restart'] as const).map((action) => (
+              <button
+                key={action}
+                onClick={() => void m.serviceAction(service, action)}
+                disabled={!hasOperatorToken || isBusy}
+                className="px-3 py-1.5 rounded-md text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40"
+              >
+                {action === 'start' ? 'Start' : action === 'stop' ? 'Stop' : 'Restart'}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
-    {repos.length === 0 && <div className="text-xs text-slate-500">Belum ada repository yang terdaftar.</div>}
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      {repos.map((r) => (
-        <RepoCard key={r.id} repo={r} hasOperatorToken={hasOperatorToken} onRequestAuth={onRequestAuth} />
-      ))}
+  );
+};
+
+/** Repositories: a grid of cards with quick actions; "Buka" opens one repo's page. */
+export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOperatorToken, onRequestAuth }) => {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const opened = repos.find((r) => r.id === openId);
+
+  if (opened) {
+    return (
+      <RepoDetail repo={opened} hasOperatorToken={hasOperatorToken} onRequestAuth={onRequestAuth} onBack={() => setOpenId(null)} />
+    );
+  }
+
+  return (
+    <div className="space-y-4" data-testid="repo-control">
+      <div>
+        <h1 className="text-xl font-bold text-slate-100">Repositories</h1>
+        <p className="text-xs text-slate-400 mt-1">
+          Perubahan di repo nggak pernah otomatis. Ganti branch hanya jalan kalau kamu menekan tombolnya.
+        </p>
+      </div>
+      {repos.length === 0 && <div className="text-xs text-slate-500">Belum ada repository yang terdaftar.</div>}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {repos.map((r) => (
+          <RepoCard
+            key={r.id}
+            repo={r}
+            hasOperatorToken={hasOperatorToken}
+            onRequestAuth={onRequestAuth}
+            onOpen={() => setOpenId(r.id)}
+          />
+        ))}
+      </div>
     </div>
-  </div>
-);
+  );
+};

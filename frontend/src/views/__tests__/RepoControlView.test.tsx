@@ -71,4 +71,17 @@ describe('RepoControlView', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Commit or stash them yourself');
   });
+
+  it('opens one repository on its own page and goes back to the list', async () => {
+    vi.spyOn(repoApi, 'branches').mockResolvedValue(clean);
+    vi.spyOn(repoApi, 'services').mockResolvedValue({ services: [] });
+    render(<RepoControlView repos={[repo]} hasOperatorToken onRequestAuth={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Buka' }));
+    expect(screen.getByTestId('repo-detail-backend-wms-daily')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'backend-wms-daily' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Kembali ke semua repository/ }));
+    expect(screen.getByTestId('repo-control')).toBeInTheDocument();
+  });
 });
