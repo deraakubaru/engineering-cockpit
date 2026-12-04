@@ -15,6 +15,8 @@ export interface RepoService {
 }
 
 export const repoApi = {
+  /** Ids of registered repositories whose folder is a real Git checkout. */
+  gitCheckoutIds: () => apiGet<{ ids: string[] }>('/repositories/git-checkouts'),
   branches: (resourceId: string) => apiGet<RepoBranches>(`/resources/${encodeURIComponent(resourceId)}/git/branches`),
   checkout: (resourceId: string, branch: string) =>
     apiPost<{ switched: boolean; current: string; previous: string | null }>(

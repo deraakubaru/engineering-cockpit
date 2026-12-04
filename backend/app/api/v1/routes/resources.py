@@ -554,6 +554,14 @@ def _repo_or_404(db: Session, resource_id: str) -> Path:
     return Path(res.physical_path)
 
 
+@router.get("/repositories/git-checkouts")
+def list_git_repository_ids(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Ids of registered repositories whose folder is a real Git checkout (has .git). Read-only, no git calls."""
+    rows = db.query(Resource).filter(Resource.resource_type == "REPOSITORY", Resource.physical_path.isnot(None)).all()
+    ids = [r.id for r in rows if (Path(r.physical_path) / ".git").exists()]
+    return {"ids": ids}
+
+
 @router.get("/resources/{resource_id}/services")
 def get_repository_services(resource_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Services this repository produces (explicit PRODUCES relationship), for start/stop from the repo view."""

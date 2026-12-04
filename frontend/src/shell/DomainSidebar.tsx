@@ -94,7 +94,7 @@ export const DomainSidebar: React.FC<DomainSidebarProps> = ({
   const is = (d: NavDomain) => activeDomain === d;
 
   return (
-    <aside className="w-60 border-r border-slate-800/80 bg-slate-900/40 p-3 flex flex-col justify-between shrink-0">
+    <aside className="w-60 border-r border-slate-800/80 bg-slate-900/40 p-3 flex flex-col justify-between shrink-0 min-h-0 overflow-y-auto">
       <div className="space-y-4">
         <NavGroup title="Workspace">
           <NavItem

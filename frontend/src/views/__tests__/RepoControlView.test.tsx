@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { RepoControlView } from '../RepoControlView';
 import { repoApi, type RepoBranches } from '../../lib/repos';
@@ -11,6 +11,11 @@ const dirty: RepoBranches = { ...clean, dirty: true, changed_files: 2 };
 
 afterEach(() => vi.restoreAllMocks());
 
+// Default: every repo in the fixtures is a git checkout. Individual tests override this.
+beforeEach(() => {
+  vi.spyOn(repoApi, 'gitCheckoutIds').mockResolvedValue({ ids: ['r1'] });
+});
+
 const open = async (branches: RepoBranches, hasOperatorToken = true) => {
   vi.spyOn(repoApi, 'branches').mockResolvedValue(branches);
   vi.spyOn(repoApi, 'services').mockResolvedValue({
@@ -18,7 +23,8 @@ const open = async (branches: RepoBranches, hasOperatorToken = true) => {
   });
   const onRequestAuth = vi.fn();
   render(<RepoControlView repos={[repo]} hasOperatorToken={hasOperatorToken} onRequestAuth={onRequestAuth} />);
-  await screen.findByRole('combobox', { name: 'Branch untuk backend-wms-daily' });
+  // Wait for the branch list to load, not just for the select to exist.
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Branch untuk backend-wms-daily' })).toHaveValue('main'));
   return { onRequestAuth };
 };
 
@@ -83,5 +89,23 @@ describe('RepoControlView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Kembali ke semua repository/ }));
     expect(screen.getByTestId('repo-control')).toBeInTheDocument();
+  });
+
+  it('hides folders that are not git checkouts and filters by name or path', async () => {
+    const plain = { id: 'r2', canonical_name: 'postman', resource_type: 'REPOSITORY', physical_path: 'C:/laragon/www/postman' } as ResourceItem;
+    vi.spyOn(repoApi, 'gitCheckoutIds').mockResolvedValue({ ids: ['r1'] });
+    vi.spyOn(repoApi, 'branches').mockResolvedValue(clean);
+    vi.spyOn(repoApi, 'services').mockResolvedValue({ services: [] });
+    render(<RepoControlView repos={[repo, plain, { ...repo, id: 'r3', canonical_name: 'web-daily', physical_path: 'C:/x/web' } as ResourceItem]} hasOperatorToken onRequestAuth={vi.fn()} />);
+
+    await screen.findByTestId('repo-backend-wms-daily');
+    expect(screen.queryByTestId('repo-postman')).toBeNull();
+    expect(screen.queryByTestId('repo-web-daily')).toBeNull(); // not in the git set either
+
+    const search = screen.getByRole('searchbox', { name: 'Cari repository' });
+    fireEvent.change(search, { target: { value: 'wms' } });
+    expect(screen.getByTestId('repo-backend-wms-daily')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'nothing-matches' } });
+    expect(screen.getByText(/Tidak ada repo yang cocok/)).toBeInTheDocument();
   });
 });

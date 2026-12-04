@@ -358,7 +358,7 @@ export default function App() {
   // ---------------------------------------------------------------------------
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100">
+    <div className="h-screen flex flex-col overflow-hidden bg-slate-950 text-slate-100">
       <AppHeader
         workspaces={workspaces}
         selectedWorkspaceId={selectedWorkspaceId}
@@ -408,7 +408,7 @@ export default function App() {
           onOpenLogs={() => openLogs({ source: null })}
         />
 
-        <main className="flex-1 p-6 overflow-y-auto space-y-6">
+        <main className="flex-1 min-h-0 p-6 overflow-y-auto space-y-6">
           {activeDomain === 'OVERVIEW' && overview && (
             <OverviewView
               overview={overview}

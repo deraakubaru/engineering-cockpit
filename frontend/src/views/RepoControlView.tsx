@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Copy, FolderGit2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Copy, FolderGit2, Search } from 'lucide-react';
 import { describeApiError } from '../lib/api';
 import { repoApi, type RepoBranches, type RepoService } from '../lib/repos';
 import type { ResourceItem } from '../shell/types';
@@ -28,7 +28,8 @@ function useRepoState(repo: ResourceItem, hasOperatorToken: boolean) {
   const load = async () => {
     try {
       const [branches, services] = await Promise.all([repoApi.branches(repo.id), repoApi.services(repo.id)]);
-      setSt((cur) => ({ ...cur, branches, services: services.services, selected: branches.current ?? cur.selected, error: null }));
+      // Keep the operator's own pick while they are choosing; only default to the current branch.
+      setSt((cur) => ({ ...cur, branches, services: services.services, selected: cur.selected ?? branches.current ?? undefined, error: null }));
     } catch (err) {
       patch({ error: describeApiError(err) });
     }
@@ -45,7 +46,7 @@ function useRepoState(repo: ResourceItem, hasOperatorToken: boolean) {
     patch({ busy: 'checkout', error: null, message: null });
     try {
       const res = await repoApi.checkout(repo.id, st.selected);
-      patch({ message: res.switched ? `Sekarang di ${res.current}` : `Sudah di ${res.current}` });
+      patch({ message: res.switched ? `Sekarang di ${res.current}` : `Sudah di ${res.current}`, selected: res.current });
       await load();
     } catch (err) {
       patch({ error: describeApiError(err) });
@@ -287,10 +288,44 @@ const RepoDetail: React.FC<{
   );
 };
 
+/** Case-insensitive: every word in the query must appear in the name or the path. */
+export function matchesRepoQuery(repo: ResourceItem, query: string): boolean {
+  const haystack = `${repo.canonical_name} ${repo.physical_path ?? ''}`.toLowerCase();
+  return query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((word) => haystack.includes(word));
+}
+
 /** Repositories: a grid of cards with quick actions; "Buka" opens one repo's page. */
 export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOperatorToken, onRequestAuth }) => {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  // undefined = still checking; folders that are not Git checkouts are not shown at all.
+  const [gitIds, setGitIds] = useState<Set<string> | undefined>(undefined);
   const opened = repos.find((r) => r.id === openId);
+
+  useEffect(() => {
+    let cancelled = false;
+    repoApi
+      .gitCheckoutIds()
+      .then((res) => {
+        if (!cancelled) setGitIds(new Set(Array.isArray(res?.ids) ? res.ids : repos.map((r) => r.id)));
+      })
+      .catch(() => !cancelled && setGitIds(new Set(repos.map((r) => r.id))));
+    return () => {
+      cancelled = true;
+    };
+    // The checkout set changes only when repositories are registered, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repos.length]);
+
+  const visible = useMemo(
+    () => (gitIds ? repos.filter((r) => gitIds.has(r.id) && matchesRepoQuery(r, query)) : []),
+    [repos, gitIds, query],
+  );
 
   if (opened) {
     return (
@@ -300,15 +335,33 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
 
   return (
     <div className="space-y-4" data-testid="repo-control">
-      <div>
-        <h1 className="text-xl font-bold text-slate-100">Repositories</h1>
-        <p className="text-xs text-slate-400 mt-1">
-          Perubahan di repo nggak pernah otomatis. Ganti branch hanya jalan kalau kamu menekan tombolnya.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-100">Repositories</h1>
+          <p className="text-xs text-slate-400 mt-1">
+            Perubahan di repo nggak pernah otomatis. Ganti branch hanya jalan kalau kamu menekan tombolnya.
+          </p>
+        </div>
+        <label className="relative w-72 max-w-full">
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            aria-label="Cari repository"
+            placeholder="Cari nama atau path repo…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="w-full bg-slate-900 border border-slate-700 rounded-md pl-8 pr-2.5 py-1.5 text-xs text-slate-200"
+          />
+        </label>
       </div>
-      {repos.length === 0 && <div className="text-xs text-slate-500">Belum ada repository yang terdaftar.</div>}
+      {gitIds === undefined && <div className="text-xs text-slate-500">Memeriksa repository…</div>}
+      {gitIds !== undefined && visible.length === 0 && (
+        <div className="text-xs text-slate-500">
+          {query ? `Tidak ada repo yang cocok dengan “${query}”.` : 'Belum ada repository git yang terdaftar.'}
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {repos.map((r) => (
+        {visible.map((r) => (
           <RepoCard
             key={r.id}
             repo={r}

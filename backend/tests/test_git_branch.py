@@ -102,3 +102,16 @@ def test_repository_lists_the_services_it_produces(client: TestClient, db_sessio
 
     body = client.get(f"/api/v1/resources/{repo_resource}/services").json()
     assert [s["canonical_name"] for s in body["services"]] == ["svc-service"]
+
+
+def test_git_repository_ids_skip_folders_that_are_not_checkouts(client: TestClient, db_session: Session, repo: Path, repo_resource: str, tmp_path: Path) -> None:
+    plain = tmp_path / "postman"
+    plain.mkdir()
+    db_session.add(Resource(canonical_name="postman", resource_type="REPOSITORY", fingerprint="fp-postman-plain",
+                            registry_status="REGISTERED", physical_path=str(plain)))
+    db_session.commit()
+
+    ids = client.get("/api/v1/repositories/git-checkouts").json()["ids"]
+    assert repo_resource in ids
+    plain_id = db_session.query(Resource).filter(Resource.canonical_name == "postman").one().id
+    assert plain_id not in ids
