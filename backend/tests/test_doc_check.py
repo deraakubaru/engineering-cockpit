@@ -105,3 +105,38 @@ def test_doc_check_endpoint_reports_the_workspace_root_and_repos(client, db_sess
     assert any(f["kind"] == "REPO_COUNT_MISMATCH" for f in by_label["workspace"]["findings"])
     assert "a" in by_label  # the repo's own README was checked too
     assert body["finding_count"] >= 3
+
+
+def test_doc_problems_become_claimable_tasks_that_resolve_when_the_doc_is_fixed(
+    client, db_session, tmp_path: Path, monkeypatch
+) -> None:
+    from app.api.v1.routes import governance as governance_routes
+    from app.db.models import Workspace
+    from app.domains.governance import baseline_service
+    from tests.test_baseline_review_plan import REPORT
+
+    fake_audit = lambda _db, _ws: REPORT
+    monkeypatch.setattr(governance_routes, "audit_workspace_unified_drift", fake_audit)
+    monkeypatch.setattr(baseline_service, "audit_workspace_unified_drift", fake_audit)
+
+    root = _folder(tmp_path)
+    (root / "AGENTS.md").write_text("Entry: `missing/thing.py`\n", encoding="utf-8")
+    ws = Workspace(slug="ws-doctasks", name="ws-doctasks", root_paths=[str(root)])
+    db_session.add(ws)
+    db_session.commit()
+
+    base = f"/api/v1/workspaces/{ws.id}/harness/drift-tasks"
+    tasks = client.get(base).json()["tasks"]
+    doc = next(t for t in tasks if t["domain"] == "DOC")
+    assert doc["kind"] == "DOC_FIX"
+    assert doc["findings_count"] == 1
+    assert "missing/thing.py" in doc["prompt"]
+    assert doc["status"] == "OPEN"
+
+    claimed = client.post(f"{base}/{doc['scope_key']}/claim")
+    assert claimed.status_code == 200, claimed.text
+
+    # Fix the doc: the problem is gone, so the claim shows as resolved on the next read
+    (root / "AGENTS.md").write_text("Entry: `a/src/app.py`\n", encoding="utf-8")
+    after = {t["scope_key"]: t for t in client.get(base).json()["tasks"]}
+    assert after[doc["scope_key"]]["status"] == "RESOLVED"

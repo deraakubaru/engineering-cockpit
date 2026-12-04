@@ -35,7 +35,7 @@ def test_pre_alembic_database_is_stamped_and_keeps_data(tmp_path: Path) -> None:
     eng = _engine(tmp_path / "legacy.sqlite3")
     # How databases were created before Alembic: the schema of revision 0001, i.e. every
     # model table except those added by later revisions.
-    later = {"drift_task_claims", "drift_task_dispatches"}
+    later = {"drift_task_claims", "drift_task_dispatches"}  # every table added after revision 0001
     Base.metadata.create_all(bind=eng, tables=[t for t in Base.metadata.sorted_tables if t.name not in later])
     with eng.begin() as conn:
         conn.execute(
@@ -72,7 +72,8 @@ def test_baseline_revision_exists() -> None:
 def test_empty_alembic_version_table_is_treated_as_unstamped(tmp_path: Path) -> None:
     """An interrupted stamp can leave alembic_version with no rows; startup must not re-create tables."""
     eng = _engine(tmp_path / "half_stamped.sqlite3")
-    Base.metadata.create_all(bind=eng)
+    later = {"drift_task_claims", "drift_task_dispatches"}  # every table added after revision 0001
+    Base.metadata.create_all(bind=eng, tables=[t for t in Base.metadata.sorted_tables if t.name not in later])
     with eng.begin() as conn:
         conn.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)"))
 
