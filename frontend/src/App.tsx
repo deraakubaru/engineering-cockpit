@@ -158,6 +158,10 @@ export default function App() {
         if (registryViewMode === 'GRAPH') {
           setGraphData(await apiGet<any>(`/graph${wsQuery}`));
         }
+      } else if (activeDomain === 'REPOS') {
+        // Always fetch repositories itself: the Registry's category filter must not hide them.
+        const wsParam = selectedWorkspaceId ? `workspace_id=${encodeURIComponent(selectedWorkspaceId)}&` : '';
+        setResources(await apiGet<ResourceItem[]>(`/registry/resources?${wsParam}category=REPOSITORY`));
       } else if (activeDomain === 'OBSERVABILITY') {
         setAlerts(await apiGet<any[]>(`/alerts${wsQuery}`));
       } else if (activeDomain === 'SESSIONS') {

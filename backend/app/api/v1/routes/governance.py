@@ -1,6 +1,7 @@
 """Harness mapping, contract audits and the baseline lifecycle (Domain G, H1–H2.5)."""
 
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -66,7 +67,7 @@ from app.api.v1.permissions import (
 )
 from pydantic import BaseModel, Field
 
-from app.db.models import DriftTaskClaim, DriftTaskDispatch, Resource, Workspace, WorkspaceResource
+from app.db.models import AuditLog, DriftTaskClaim, DriftTaskDispatch, Resource, Workspace, WorkspaceResource
 from app.domains.governance.agent_dispatch import (
     AgentDispatchError,
     AgentRunBusyError,
@@ -296,18 +297,37 @@ def dispatch_drift_task_endpoint(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Send a task you have claimed to a local agent, in a new git worktree on a new branch. Nothing is pushed."""
+    started = datetime.now(UTC)
+
+    def _audit(status: str, summary: str) -> None:
+        db.add(AuditLog(
+            workspace_id=workspace_id,
+            actor=actor[:80],
+            action_name="drift_task.dispatch",
+            risk_level="CONFIRMED",
+            execution_status=status,
+            sanitized_params={"scope_key": scope_key, "repo": req.repo},
+            outcome_summary=summary[:2000],
+            duration_ms=int((datetime.now(UTC) - started).total_seconds() * 1000),
+            executed_at=started,
+        ))
+        db.commit()
+
     claim = (
         db.query(DriftTaskClaim)
         .filter(DriftTaskClaim.workspace_id == workspace_id, DriftTaskClaim.scope_key == scope_key)
         .one_or_none()
     )
     if claim is None or claim.claimed_by != actor:
+        _audit("FAILED", "Not claimed by this operator")
         raise HTTPException(status_code=409, detail="Claim this task before sending it to an agent")
     tasks = _current_tasks(db, workspace_id)["tasks"]
     task = next((t for t in tasks if t["scope_key"] == scope_key and t["status"] == "CLAIMED"), None)
     if task is None:
+        _audit("FAILED", "Task no longer in the latest audit")
         raise HTTPException(status_code=409, detail="This task is no longer in the latest audit. Release it instead.")
     if req.repo not in task["resources"]:
+        _audit("FAILED", f"Repo {req.repo} is not affected by this task")
         raise HTTPException(status_code=422, detail=f"Repo '{req.repo}' is not affected by this task")
     try:
         row = start_dispatch(
@@ -318,10 +338,12 @@ def dispatch_drift_task_endpoint(
             actor=actor,
             prompt=task["prompt"],
         )
-    except AgentRunBusyError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
     except AgentDispatchError as exc:
+        _audit("FAILED", str(exc))
+        if isinstance(exc, AgentRunBusyError):
+            raise HTTPException(status_code=409, detail=str(exc))
         raise HTTPException(status_code=422, detail=str(exc))
+    _audit("SUCCEEDED", f"Started agent run {row.id} on branch {row.branch} in {req.repo}")
     return serialize_dispatch(row)
 
 

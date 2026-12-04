@@ -193,6 +193,23 @@ describe('App shell', () => {
     expect(window.location.search).toBe('?domain=REGISTRY&cat=DATABASE');
   });
 
+  it('Repositories page lists repositories even when the registry is filtered to another category', async () => {
+    render(<App />);
+    await screen.findByText('Engineering Ecosystem Overview');
+    fireEvent.click(sidebar().getByText('Resource Registry'));
+    await screen.findByText('wms-backend');
+    fireEvent.click(screen.getByRole('button', { name: 'Databases' }));
+    await waitFor(() => expect(apiGetSpy).toHaveBeenCalledWith(expect.stringContaining('category=DATABASE')));
+
+    fireEvent.click(sidebar().getByText('Repositories'));
+
+    expect(await screen.findByTestId('repo-control')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(apiGetSpy).toHaveBeenCalledWith(expect.stringContaining('/registry/resources?category=REPOSITORY')),
+    );
+    expect(await screen.findByTestId('repo-wms-backend')).toBeInTheDocument();
+  });
+
   it('opens the resource detail page, switches tabs and goes back to the registry', async () => {
     render(<App />);
     await screen.findByText('Engineering Ecosystem Overview');

@@ -191,3 +191,14 @@ def test_missing_agent_command_gives_a_clear_message(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("COCKPIT_AGENT_COMMAND", "definitely-not-a-real-agent-binary")
     with pytest.raises(agent_dispatch.AgentDispatchError, match="COCKPIT_AGENT_COMMAND"):
         agent_dispatch._agent_argv("hi")
+
+
+def test_every_dispatch_attempt_is_audited(client: TestClient, workspace: str, db_session: Session) -> None:
+    from app.db.models import AuditLog
+
+    _claim(db_session, workspace)
+    client.post(_url(workspace), json={"repo": "not-a-repo"})  # refused
+    client.post(_url(workspace), json={"repo": "repo-0"})  # succeeds
+
+    rows = db_session.query(AuditLog).filter(AuditLog.action_name == "drift_task.dispatch").all()
+    assert sorted(r.execution_status for r in rows) == ["FAILED", "SUCCEEDED"]
