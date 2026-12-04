@@ -179,3 +179,15 @@ def test_dispatch_requires_operator_token(workspace: str) -> None:
     anon = TestClient(app, base_url="http://127.0.0.1:8765")
     resp = anon.post(f"/api/v1/workspaces/{workspace}/harness/drift-tasks/{SCOPE}/dispatch", json={"repo": "repo-0"})
     assert resp.status_code == 401
+
+
+def test_agent_command_can_be_overridden_by_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COCKPIT_AGENT_COMMAND", sys.executable)
+    assert agent_dispatch.agent_command() == sys.executable
+    assert agent_dispatch._agent_argv("hi")[0] == sys.executable
+
+
+def test_missing_agent_command_gives_a_clear_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COCKPIT_AGENT_COMMAND", "definitely-not-a-real-agent-binary")
+    with pytest.raises(agent_dispatch.AgentDispatchError, match="COCKPIT_AGENT_COMMAND"):
+        agent_dispatch._agent_argv("hi")

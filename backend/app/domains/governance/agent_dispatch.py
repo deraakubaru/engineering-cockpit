@@ -9,6 +9,7 @@ Guarantees, by design:
 from __future__ import annotations
 
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -82,11 +83,17 @@ def resolve_repo(db: Session, workspace_id: str, repo_name: str) -> Path:
     return repo
 
 
+def agent_command() -> str:
+    """COCKPIT_AGENT_COMMAND (a name on PATH or a full path) overrides the configured default."""
+    return os.environ.get("COCKPIT_AGENT_COMMAND", "").strip() or settings.agent_command
+
+
 def _agent_argv(prompt: str) -> list[str]:
-    exe = shutil.which(settings.agent_command)
+    command = agent_command()
+    exe = shutil.which(command)
     if exe is None:
         raise AgentDispatchError(
-            f"Agent command '{settings.agent_command}' was not found on PATH. Install it, or set COCKPIT_AGENT_COMMAND."
+            f"Agent command '{command}' was not found. Set COCKPIT_AGENT_COMMAND to the full path of the claude executable."
         )
     return [exe, "-p", prompt, "--permission-mode", "acceptEdits", "--allowedTools", ALLOWED_TOOLS]
 
