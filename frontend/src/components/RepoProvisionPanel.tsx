@@ -52,16 +52,31 @@ export const RepoProvisionPanel: React.FC<{ onChanged: () => void | Promise<void
   const canSubmit = !busy && !!workspaceId && !!name.trim() && (mode === 'register' || !!url.trim());
 
   return (
-    <div className="space-y-2" data-testid="repo-provision">
+    <div data-testid="repo-provision">
       <button
-        onClick={() => setOpen((v) => !v)}
-        className="text-[11px] px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200"
+        onClick={() => setOpen(true)}
+        className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white"
       >
-        {open ? 'Tutup' : 'Tambah repo'}
+        Tambah repo
       </button>
 
       {open && (
-        <div className="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2 max-w-xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tambah repo"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setOpen(false);
+          }}
+        >
+          <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-950 p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-100">Tambah repo</h2>
+              <button onClick={() => setOpen(false)} className="text-xs text-slate-400 hover:text-slate-200">
+                Tutup
+              </button>
+            </div>
           <div className="flex gap-1.5">
             {(['clone', 'register'] as const).map((m) => (
               <button
@@ -113,8 +128,9 @@ export const RepoProvisionPanel: React.FC<{ onChanged: () => void | Promise<void
             {busy ? 'Memproses…' : mode === 'clone' ? 'Clone' : 'Daftarkan'}
           </button>
 
-          {error && <div className="text-[11px] text-rose-300 whitespace-pre-wrap" role="alert">{error}</div>}
-          {done && <div className="text-[11px] text-emerald-300" role="status">{done}</div>}
+            {error && <div className="text-[11px] text-rose-300 whitespace-pre-wrap" role="alert">{error}</div>}
+            {done && <div className="text-[11px] text-emerald-300" role="status">{done}</div>}
+          </div>
         </div>
       )}
     </div>
