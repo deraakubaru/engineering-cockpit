@@ -94,16 +94,6 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
             </button>
           </div>
 
-          <div className="flex gap-1" aria-label="Stage progress">
-            {stages.map((s, i) => (
-              <div
-                key={s}
-                title={stageLabel(s)}
-                className={`h-1.5 flex-1 rounded ${i <= task.stage_index ? 'bg-emerald-500' : 'bg-slate-800'}`}
-              />
-            ))}
-          </div>
-
           <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-3">
             <h2 className="text-sm font-semibold text-slate-200">Next step</h2>
             <p className="text-xs text-slate-400">{task.next_step}</p>
