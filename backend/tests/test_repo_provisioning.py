@@ -72,12 +72,12 @@ def test_register_links_an_existing_repo_to_the_workspace(client: TestClient, db
     ws_id, root = ws_root
     _init_repo(root / "legacy-service")
 
-    resp = client.post(f"/api/v1/workspaces/{ws_id}/repositories/register", json={"name": "legacy-service"})
+    resp = client.post(f"/api/v1/workspaces/{ws_id}/repositories/register", json={"path": str(root / "legacy-service")})
     assert resp.status_code == 200, resp.text
     assert resp.json()["canonical_name"] == "legacy-service"
     assert db_session.query(Resource).filter(Resource.canonical_name == "legacy-service").count() == 1
 
-    again = client.post(f"/api/v1/workspaces/{ws_id}/repositories/register", json={"name": "legacy-service"})
+    again = client.post(f"/api/v1/workspaces/{ws_id}/repositories/register", json={"path": str(root / "legacy-service")})
     assert again.status_code == 200
     assert db_session.query(Resource).filter(Resource.canonical_name == "legacy-service").count() == 1
 
@@ -85,7 +85,7 @@ def test_register_links_an_existing_repo_to_the_workspace(client: TestClient, db
 def test_register_refuses_folders_that_are_not_git_repos(client: TestClient, ws_root) -> None:
     ws_id, root = ws_root
     (root / "plain").mkdir()
-    resp = client.post(f"/api/v1/workspaces/{ws_id}/repositories/register", json={"name": "plain"})
+    resp = client.post(f"/api/v1/workspaces/{ws_id}/repositories/register", json={"path": str(root / "plain")})
     assert resp.status_code == 422
     assert "bukan repo git" in resp.json()["detail"]
 
@@ -96,3 +96,19 @@ def test_clone_route_refuses_non_github_and_audits_the_attempt(client: TestClien
     assert resp.status_code == 422
     row = db_session.query(AuditLog).filter(AuditLog.action_name == "repository.clone").one()
     assert row.execution_status == "FAILED"
+
+
+def test_register_refuses_a_folder_outside_the_workspace_root(client: TestClient, ws_root, tmp_path: Path) -> None:
+    ws_id, _ = ws_root
+    outside = tmp_path / "elsewhere" / "repo"
+    _init_repo(outside)
+    resp = client.post(f"/api/v1/workspaces/{ws_id}/repositories/register", json={"path": str(outside)})
+    assert resp.status_code == 422
+    assert "root workspace" in resp.json()["detail"]
+
+
+def test_register_refuses_a_path_that_does_not_exist(client: TestClient, ws_root) -> None:
+    ws_id, root = ws_root
+    resp = client.post(f"/api/v1/workspaces/{ws_id}/repositories/register", json={"path": str(root / "ghost")})
+    assert resp.status_code == 422
+

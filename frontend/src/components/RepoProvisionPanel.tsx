@@ -8,7 +8,7 @@ interface WorkspaceOption {
   root_paths?: string[];
 }
 
-/** Add a repo to a workspace: clone it from GitHub, or register a folder that is already there. */
+/** Add a repo to a workspace: clone it from GitHub into a new folder, or register a folder that is already there. */
 export const RepoProvisionPanel: React.FC<{
   onChanged: () => void | Promise<void>;
   defaultWorkspaceId?: string | null;
@@ -19,23 +19,10 @@ export const RepoProvisionPanel: React.FC<{
   const [workspaceId, setWorkspaceId] = useState('');
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
+  const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
-
-  const choose = async () => {
-    setError(null);
-    try {
-      const res = await pickFolder();
-      if (res.path) {
-        setPicked(res.path);
-        setName(res.path.split(/[\/]/).filter(Boolean).pop() ?? '');
-      }
-    } catch (err) {
-      setError(describeApiError(err));
-    }
-  };
 
   useEffect(() => {
     if (!open) return;
@@ -47,6 +34,20 @@ export const RepoProvisionPanel: React.FC<{
       .catch((err) => setError(describeApiError(err)));
   }, [open]);
 
+  const selectedWs = workspaces.find((w) => w.id === workspaceId);
+  const root = selectedWs?.root_paths?.[0] ?? '';
+
+  const choose = async () => {
+    setError(null);
+    setDone(null);
+    try {
+      const res = await pickFolder();
+      if (res.path) setPicked(res.path);
+    } catch (err) {
+      setError(describeApiError(err));
+    }
+  };
+
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -55,10 +56,11 @@ export const RepoProvisionPanel: React.FC<{
       const res =
         mode === 'clone'
           ? await repoProvisionApi.clone(workspaceId, { url: url.trim(), name: name.trim() })
-          : await repoProvisionApi.register(workspaceId, { name: name.trim() });
+          : await repoProvisionApi.register(workspaceId, { path: picked ?? '' });
       setDone(`${res.canonical_name} ditambahkan`);
       setUrl('');
       setName('');
+      setPicked(null);
       await onChanged();
     } catch (err) {
       setError(describeApiError(err));
@@ -67,10 +69,8 @@ export const RepoProvisionPanel: React.FC<{
     }
   };
 
-  const selectedWs = workspaces.find((w) => w.id === workspaceId);
-  const root = selectedWs?.root_paths?.[0] ?? '';
-
-  const canSubmit = !busy && !!workspaceId && !!name.trim() && (mode === 'register' || !!url.trim());
+  const canSubmit =
+    !busy && !!workspaceId && (mode === 'clone' ? !!url.trim() && !!name.trim() : !!picked);
 
   return (
     <div data-testid="repo-provision">
@@ -98,79 +98,94 @@ export const RepoProvisionPanel: React.FC<{
                 Tutup
               </button>
             </div>
-          <div className="flex gap-1.5">
-            {(['clone', 'register'] as const).map((m) => (
-              <button
-                key={m}
-                onClick={() => setMode(m)}
-                className={`text-[11px] px-2.5 py-1 rounded-md ${mode === m ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'}`}
-              >
-                {m === 'clone' ? 'Clone dari GitHub (buat baru)' : 'Daftarkan folder yang sudah ada'}
-              </button>
-            ))}
-          </div>
 
-          <label className="block text-[11px] text-slate-400">Workspace</label>
-          <select
-            aria-label="Workspace tujuan"
-            value={workspaceId}
-            onChange={(e) => setWorkspaceId(e.target.value)}
-            className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
-          >
-            {workspaces.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
+            <div className="flex gap-1.5">
+              {(['clone', 'register'] as const).map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setMode(m)}
+                  className={`text-[11px] px-2.5 py-1 rounded-md ${mode === m ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'}`}
+                >
+                  {m === 'clone' ? 'Clone dari GitHub (buat baru)' : 'Daftarkan folder yang sudah ada'}
+                </button>
+              ))}
+            </div>
 
-          <p className="text-[11px] text-slate-400">
-            {mode === 'clone'
-              ? 'Mengunduh repo dari GitHub ke folder baru. Repo asli di GitHub tidak diubah.'
-              : 'Folder ini sudah ada di root workspace dan sudah berupa repo git. Cockpit hanya mendaftarkannya, tidak mengubah isinya.'}
-          </p>
-
-          {mode === 'clone' && (
-            <input
-              aria-label="URL GitHub"
-              placeholder="https://github.com/owner/repo"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
+            <label className="block text-[11px] text-slate-400">Workspace</label>
+            <select
+              aria-label="Workspace tujuan"
+              value={workspaceId}
+              onChange={(e) => setWorkspaceId(e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
-            />
-          )}
-          {mode === 'register' && (
-            <button
-              onClick={() => void choose()}
-              className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200"
             >
-              Pilih folder dari komputer…
+              {workspaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+
+            {mode === 'clone' ? (
+              <>
+                <p className="text-[11px] text-slate-400">
+                  Mengunduh repo dari GitHub ke folder baru. Repo asli di GitHub tidak diubah.
+                </p>
+                <input
+                  aria-label="URL GitHub"
+                  placeholder="https://github.com/owner/repo"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
+                />
+                <input
+                  aria-label="Nama folder baru"
+                  placeholder="Nama folder baru (misalnya: backend-export)"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
+                />
+                <p className="text-[11px] text-slate-500 break-all">
+                  Lokasi: {root && name.trim() ? `${root}\\${name.trim()}` : 'isi nama folder untuk melihat lokasinya'}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-[11px] text-slate-400">
+                  Folder ini sudah ada di root workspace dan sudah berupa repo git. Cockpit hanya mendaftarkannya, tidak
+                  mengubah isinya.
+                </p>
+                <button
+                  onClick={() => void choose()}
+                  className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200"
+                >
+                  Pilih folder dari komputer…
+                </button>
+                {picked ? (
+                  <div className="text-[11px] text-slate-300 break-all">Dipilih: {picked}</div>
+                ) : (
+                  <div className="text-[11px] text-slate-500">Belum ada folder yang dipilih.</div>
+                )}
+              </>
+            )}
+
+            <button
+              onClick={() => void submit()}
+              disabled={!canSubmit}
+              className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40"
+            >
+              {busy ? 'Memproses…' : mode === 'clone' ? 'Clone' : 'Daftarkan'}
             </button>
-          )}
-          {mode === 'register' && picked && (
-            <div className="text-[11px] text-slate-400 break-all">Dipilih: {picked}</div>
-          )}
-          <input
-            aria-label="Nama folder"
-            placeholder={mode === 'clone' ? 'Nama folder baru (misalnya: backend-export)' : 'Nama folder yang sudah ada (misalnya: backend-export)'}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
-          />
-          <p className="text-[11px] text-slate-500 break-all">
-            Lokasi: {root && name.trim() ? `${root}\\${name.trim()}` : 'isi nama folder untuk melihat lokasinya'}
-          </p>
 
-          <button
-            onClick={() => void submit()}
-            disabled={!canSubmit}
-            className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40"
-          >
-            {busy ? 'Memproses…' : mode === 'clone' ? 'Clone' : 'Daftarkan'}
-          </button>
-
-            {error && <div className="text-[11px] text-rose-300 whitespace-pre-wrap" role="alert">{error}</div>}
-            {done && <div className="text-[11px] text-emerald-300" role="status">{done}</div>}
+            {error && (
+              <div className="text-[11px] text-rose-300 whitespace-pre-wrap" role="alert">
+                {error}
+              </div>
+            )}
+            {done && (
+              <div className="text-[11px] text-emerald-300" role="status">
+                {done}
+              </div>
+            )}
           </div>
         </div>
       )}

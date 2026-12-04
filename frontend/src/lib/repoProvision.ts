@@ -7,7 +7,7 @@ export const repoProvisionApi = {
       `/workspaces/${encodeURIComponent(workspaceId)}/repositories/clone`,
       body,
     ),
-  register: (workspaceId: string, body: { name: string }) =>
+  register: (workspaceId: string, body: { path: string }) =>
     apiPost<{ id: string; canonical_name: string; physical_path: string }>(
       `/workspaces/${encodeURIComponent(workspaceId)}/repositories/register`,
       body,
