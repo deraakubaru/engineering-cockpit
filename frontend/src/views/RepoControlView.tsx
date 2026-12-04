@@ -373,9 +373,9 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
   }
 
   return (
-    <div className="space-y-4" data-testid="repo-control">
-      {/* Sticky header: title, sort and search stay visible while the card grid scrolls underneath. */}
-      <div className="sticky top-0 z-20 -mx-6 -mt-6 px-6 pt-6 pb-3 bg-slate-950 border-b border-slate-800/60 flex flex-wrap items-end justify-between gap-3">
+    // Fixed-height page: the title, sort and search stay put; only the card grid scrolls.
+    <div className="h-full min-h-0 flex flex-col gap-4" data-testid="repo-control">
+      <div className="shrink-0 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-100">Repositories</h1>
           <p className="text-xs text-slate-400 mt-1">
@@ -412,7 +412,8 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
           {query ? `Tidak ada repo yang cocok dengan “${query}”.` : 'Belum ada repository git yang terdaftar.'}
         </div>
       )}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 pb-6">
         {visible.map((r) => (
           <RepoCard
             key={r.id}
@@ -422,6 +423,7 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
             onOpen={() => open(r.id)}
           />
         ))}
+      </div>
       </div>
     </div>
   );
