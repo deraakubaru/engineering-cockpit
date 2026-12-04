@@ -16,7 +16,7 @@ Yang **tidak** dilakukan Cockpit sendiri: commit, push, merge, atau mengubah bra
 
 ## 2. Empat bagian
 
-1. **Lingkup** (workspace → repo → modul → fitur). Tiap lingkup menyimpan:
+1. **Lingkup** (workspace → repo). Modul dan fitur ditunda (lihat bagian 6). Tiap lingkup menyimpan:
    - aturan repo (`AGENTS.md`, dokumen harness)
    - constraint yang berlaku terus
    - catatan jebakan (gotcha) dan keputusan terakhir
@@ -37,6 +37,11 @@ Yang **tidak** dilakukan Cockpit sendiri: commit, push, merge, atau mengubah bra
 3. Lingkup sebagai objek dengan memorinya sendiri.
 4. Menjalankan agent dalam lingkup, dengan prompt otomatis.
 5. Tinjau hasil dan memori lingkup.
+
+## 6. Di luar lingkup sekarang
+
+- Modul dan fitur sebagai lingkup. Ditunda sampai lingkup workspace dan repo sudah jalan.
+- Pemetaan dokumen ke fitur tertentu.
 
 ## 5. Pertanyaan terbuka
 

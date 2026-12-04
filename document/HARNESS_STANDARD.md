@@ -37,6 +37,8 @@ Dengan `last_synced_commit`, Cockpit bisa mengecek secara pasti: sejak commit it
 
 ## 3a. Peta lapisan (frontend dan backend)
 
+Layer dipilih per repo di Cockpit (frontend, backend, shared, infra, other), dengan saran dari sinyal proyek. Peta di bawah melengkapi informasi itu di dalam repo.
+
 Agent tidak boleh menebak mana frontend dan mana backend. Karena itu `AGENTS.md` wajib punya peta lapisan eksplisit, contohnya:
 
 | Lapisan | Path | Stack | Perintah install | Perintah test |
@@ -45,7 +47,6 @@ Agent tidak boleh menebak mana frontend dan mana backend. Karena itu `AGENTS.md`
 | backend | `backend/` | FastAPI, SQLite | `pip install -e .` | `python -m pytest` |
 | shared/infra | `scripts/` | PowerShell | - | - |
 
-Setiap dokumen modul juga menyebut `layer` di frontmatter (`frontend`, `backend`, `shared`, atau `infra`). Dengan begitu agent tahu dari mana sebuah fitur berasal, dan Cockpit bisa memfilter konteks per lapisan.
 
 Repo yang punya lebih dari satu lapisan wajib punya peta ini. Repo yang satu lapisan cukup menulis satu baris.
 
@@ -98,6 +99,6 @@ Alur yang disepakati:
 6. User meninjau diff. Lalu commit dan push lewat alur kesiapan push yang sudah disepakati.
 7. Setelah diterima, `last_synced_commit` di dokumen yang diperbarui diisi dengan commit base branch.
 
-## 7. Pertanyaan terbuka
+## 7. Ditunda
 
-- Modul didefinisikan dari folder, atau dari daftar yang ditulis manual di `INDEX.md`? (Usulan: dari folder sebagai awal, lalu manusia mengoreksi.)
+- Dokumen per modul (`docs/codebase/modules/`) ditunda. Mulai dari `AGENTS.md` dan layer per repo.

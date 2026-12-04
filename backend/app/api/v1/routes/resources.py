@@ -679,3 +679,42 @@ def set_repository_base_branch(resource_id: str, req: BaseBranchRequest, db: Ses
     res.metadata_json = {**(res.metadata_json or {}), "base_branch": req.branch}
     db.commit()
     return {"base_branch": req.branch}
+
+
+class LayerRequest(BaseModel):
+    layer: str = Field(min_length=1, max_length=20)
+
+
+@router.get("/resources/{resource_id}/layer")
+def get_repository_layer(resource_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The confirmed layer (if any) and the suggestion from project signatures."""
+    from app.domains.discovery.scanner import detect_project_signatures
+    from app.domains.repos.layers import LAYERS, suggest_layer
+
+    res = db.query(Resource).filter(Resource.id == resource_id).first()
+    if not res or res.resource_type != "REPOSITORY" or not res.physical_path:
+        raise HTTPException(status_code=404, detail="Repository resource not found")
+    suggestion = suggest_layer(detect_project_signatures(Path(res.physical_path)))
+    return {
+        "layer": (res.metadata_json or {}).get("layer"),
+        "suggested": suggestion["layer"],
+        "reason": suggestion["reason"],
+        "options": list(LAYERS),
+    }
+
+
+@router.post("/resources/{resource_id}/layer")
+def set_repository_layer(resource_id: str, req: LayerRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Confirm the layer of a repo (frontend, backend, shared, infra, other). Agents read this to know where to look."""
+    from app.domains.repos.layers import validate_layer
+
+    res = db.query(Resource).filter(Resource.id == resource_id).first()
+    if not res or res.resource_type != "REPOSITORY":
+        raise HTTPException(status_code=404, detail="Repository resource not found")
+    try:
+        layer = validate_layer(req.layer)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    res.metadata_json = {**(res.metadata_json or {}), "layer": layer}
+    db.commit()
+    return {"layer": layer}

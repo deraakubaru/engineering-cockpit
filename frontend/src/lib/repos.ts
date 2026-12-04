@@ -24,7 +24,17 @@ export interface RepoReadiness {
   docs: { docs_checked: string[]; findings: number; possibly_stale: boolean; docs_last_changed: string | null; code_last_changed: string | null };
 }
 
+export interface RepoLayer {
+  layer: string | null;
+  suggested: string | null;
+  reason: string;
+  options: string[];
+}
+
 export const repoApi = {
+  layer: (resourceId: string) => apiGet<RepoLayer>(`/resources/${encodeURIComponent(resourceId)}/layer`),
+  setLayer: (resourceId: string, layer: string) =>
+    apiPost<{ layer: string }>(`/resources/${encodeURIComponent(resourceId)}/layer`, { layer }),
   readiness: (resourceId: string, fetch: boolean) =>
     apiGet<RepoReadiness>(`/resources/${encodeURIComponent(resourceId)}/readiness?fetch=${fetch ? 'true' : 'false'}`),
   setBaseBranch: (resourceId: string, branch: string) =>

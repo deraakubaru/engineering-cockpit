@@ -37,6 +37,7 @@ import { repoApi, type RepoBranches, type RepoService } from '../lib/repos';
 import type { ResourceItem } from '../shell/types';
 import { RepoProvisionPanel } from '../components/RepoProvisionPanel';
 import { RepoReadinessPanel } from '../components/RepoReadiness';
+import { RepoLayerPicker } from '../components/RepoLayer';
 import { useConfirm } from '../components/ConfirmDialog';
 
 export interface RepoControlViewProps {
@@ -285,6 +286,11 @@ const RepoDetail: React.FC<{
       <RepoReadinessPanel resourceId={repo.id} branches={st.branches?.branches ?? []} hasOperatorToken={hasOperatorToken} />
       {st.error && <div className="text-xs text-rose-300" role="alert">{st.error}</div>}
       {st.message && <div className="text-xs text-emerald-300" role="status">{st.message}</div>}
+
+      <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-3">
+        <h2 className="text-sm font-semibold text-slate-200">Layer</h2>
+        <RepoLayerPicker resourceId={repo.id} hasOperatorToken={hasOperatorToken} />
+      </section>
 
       <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-3">
         <h2 className="text-sm font-semibold text-slate-200">Branch</h2>
