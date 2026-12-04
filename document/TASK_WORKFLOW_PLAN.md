@@ -271,3 +271,27 @@ Dari laporan ini, dua output untuk sistem luar dibuat otomatis:
 ### 12f. Prasyarat
 - Pasang `gh` (`winget install GitHub.cli`), lalu `gh auth login`. Saat ini `gh` belum terpasang di mesin.
 
+---
+
+## 13. Constraints dan kesiapan repo (rencana)
+
+### 13a. Form prompt: constraints (UI modern)
+- Constraints diisi dengan **chip dan checkbox**, bukan textarea kosong.
+- Tiga sumber, semuanya cuma saran yang harus dikonfirmasi:
+  1. **Checklist umum**: tidak boleh ubah skema DB, kontrak API harus tetap, harus backward compatible, tidak menyentuh data production, ada batas waktu, di luar scope.
+  2. **Dari fakta harness**: kalau repo atau modul yang terlibat punya konsumen lain di peta relasi, Cockpit menampilkan constraint yang bisa diverifikasi (misalnya "tabel X dipakai oleh repo Y").
+  3. **Dari task sebelumnya** di modul yang sama, yang pernah dipakai.
+- Setiap saran menampilkan asalnya. Free text tetap tersedia untuk yang belum tercakup.
+- Gaya UI: kartu ringkas, chip, dan panel yang bisa dilipat. Tidak memakai form lama.
+
+### 13b. Kesiapan repo (cek state, bukan aksi)
+- Untuk setiap repo yang dipilih di task, Cockpit mengecek:
+  1. **Branch dasar lokal vs remote**: sudah sejauh mana tertinggal (`behind`) dan apakah ada perubahan lokal yang belum di-push (`ahead`). Remote dicek dengan `git fetch` (hanya mengambil info, tidak mengubah working tree).
+  2. **Dokumen harness**: apakah `AGENTS.md`, `INDEX.md`, dan dokumen modulnya masih sesuai. Ada dua sinyal: temuan Doc Check, dan kode di modul yang berubah setelah dokumen terakhir diperbarui.
+- Hasilnya ditampilkan sebagai status per repo (misalnya "main tertinggal 3 commit", "dokumen modul X mungkin sudah tidak sesuai"). Cockpit tidak pull otomatis. Pull tetap lewat tombol, sesuai bagian 8a.
+- Pengecekan dijalankan saat repo dipilih, dan bisa di-refresh manual.
+
+### 13c. Catatan
+- `git fetch` butuh jaringan dan login GitHub yang sudah ada di mesin (`gh`).
+- Pengecekan remote tidak boleh mengubah branch kerja atau working tree.
+
