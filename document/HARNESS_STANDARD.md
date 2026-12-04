@@ -35,6 +35,30 @@ scope_paths: [<path kode yang didokumentasikan>]
 
 Dengan `last_synced_commit`, Cockpit bisa mengecek secara pasti: sejak commit itu, apakah ada perubahan di `scope_paths`. Ini lebih akurat daripada menebak dari tanggal.
 
+## 3a. Peta lapisan (frontend dan backend)
+
+Agent tidak boleh menebak mana frontend dan mana backend. Karena itu `AGENTS.md` wajib punya peta lapisan eksplisit, contohnya:
+
+| Lapisan | Path | Stack | Perintah install | Perintah test |
+|---|---|---|---|---|
+| frontend | `frontend/` | React, Vite | `npm install` | `npx vitest run` |
+| backend | `backend/` | FastAPI, SQLite | `pip install -e .` | `python -m pytest` |
+| shared/infra | `scripts/` | PowerShell | - | - |
+
+Setiap dokumen modul juga menyebut `layer` di frontmatter (`frontend`, `backend`, `shared`, atau `infra`). Dengan begitu agent tahu dari mana sebuah fitur berasal, dan Cockpit bisa memfilter konteks per lapisan.
+
+Repo yang punya lebih dari satu lapisan wajib punya peta ini. Repo yang satu lapisan cukup menulis satu baris.
+
+## 3b. Asal dokumen (provenance)
+
+Dokumen harness boleh dibuat atau diperbarui agent, tetapi harus jelas asalnya. Frontmatter menyimpan:
+- `generated_by`: agent atau manusia
+- `verified_by`: kosong sampai manusia menerima dokumen itu
+
+Dokumen yang belum diverifikasi manusia ditandai di Cockpit sebagai "belum diverifikasi". Agent tetap boleh memakainya, tetapi tahu bahwa isinya belum tentu akurat.
+
+Karena semua dokumen yang ada sekarang dibuat agent, sinkronisasi pertama di tiap repo dianggap baseline. Semua dokumen itu mulai dengan status belum diverifikasi, dan dokumen yang sudah dicek manusia baru berubah menjadi terverifikasi.
+
 ## 4. Isi minimum AGENTS.md
 
 1. **Ringkasan**: repo ini untuk apa, dalam dua sampai tiga kalimat.
@@ -76,5 +100,4 @@ Alur yang disepakati:
 
 ## 7. Pertanyaan terbuka
 
-- Apakah template ini cukup untuk semua repo, atau perlu varian (misalnya untuk repo frontend dan backend)?
-- Modul didefinisikan dari folder, atau dari daftar yang ditulis manual di `INDEX.md`?
+- Modul didefinisikan dari folder, atau dari daftar yang ditulis manual di `INDEX.md`? (Usulan: dari folder sebagai awal, lalu manusia mengoreksi.)
