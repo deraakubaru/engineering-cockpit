@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { RepoControlView } from '../RepoControlView';
+import { RepoControlView, recordRepoOpened, sortRepos } from '../RepoControlView';
 import { repoApi, type RepoBranches } from '../../lib/repos';
 import type { ResourceItem } from '../../shell/types';
 
@@ -107,5 +107,31 @@ describe('RepoControlView', () => {
     expect(screen.getByTestId('repo-backend-wms-daily')).toBeInTheDocument();
     fireEvent.change(search, { target: { value: 'nothing-matches' } });
     expect(screen.getByText(/Tidak ada repo yang cocok/)).toBeInTheDocument();
+  });
+});
+
+describe('repo sorting and usage', () => {
+  const mk = (id: string, name: string) => ({ id, canonical_name: name, resource_type: 'REPOSITORY', physical_path: `C:/x/${name}` }) as ResourceItem;
+  const a = mk('a', 'alpha');
+  const b = mk('b', 'beta');
+  const c = mk('c', 'gamma');
+
+  beforeEach(() => localStorage.clear());
+
+  it('records opens and sorts by most recent and by most frequent', () => {
+    let usage = recordRepoOpened({}, 'b', 1000);
+    usage = recordRepoOpened(usage, 'c', 2000);
+    usage = recordRepoOpened(usage, 'c', 3000);
+    usage = recordRepoOpened(usage, 'a', 2500);
+
+    expect(sortRepos([a, b, c], 'recent', usage).map((r) => r.id)).toEqual(['c', 'a', 'b']);
+    expect(sortRepos([a, b, c], 'frequent', usage).map((r) => r.id)).toEqual(['c', 'a', 'b']);
+    expect(sortRepos([a, b, c], 'name', usage).map((r) => r.id)).toEqual(['a', 'b', 'c']);
+    expect(JSON.parse(localStorage.getItem('cockpit.repoUsage') ?? '{}').c.count).toBe(2);
+  });
+
+  it('never-opened repos go last when sorting by recent', () => {
+    const usage = recordRepoOpened({}, 'b', 1000);
+    expect(sortRepos([a, b], 'recent', usage).map((r) => r.id)).toEqual(['b', 'a']);
   });
 });

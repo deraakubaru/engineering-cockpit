@@ -1,4 +1,36 @@
 import React, { useEffect, useMemo, useState } from 'react';
+
+export type RepoSort = 'name' | 'recent' | 'frequent';
+const USAGE_KEY = 'cockpit.repoUsage';
+type Usage = Record<string, { count: number; last: number }>;
+
+/** Which repos were opened, how often, and when. Kept in this browser only. */
+export function loadRepoUsage(): Usage {
+  try {
+    return JSON.parse(localStorage.getItem(USAGE_KEY) ?? '{}') as Usage;
+  } catch {
+    return {};
+  }
+}
+
+export function recordRepoOpened(usage: Usage, id: string, now: number = Date.now()): Usage {
+  const prev = usage[id] ?? { count: 0, last: 0 };
+  const next = { ...usage, [id]: { count: prev.count + 1, last: now } };
+  try {
+    localStorage.setItem(USAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Storage full or blocked: sorting falls back to name, nothing else breaks.
+  }
+  return next;
+}
+
+export function sortRepos(repos: ResourceItem[], sort: RepoSort, usage: Usage): ResourceItem[] {
+  const byName = (a: ResourceItem, b: ResourceItem) => a.canonical_name.localeCompare(b.canonical_name);
+  const copy = [...repos];
+  if (sort === 'recent') return copy.sort((a, b) => (usage[b.id]?.last ?? 0) - (usage[a.id]?.last ?? 0) || byName(a, b));
+  if (sort === 'frequent') return copy.sort((a, b) => (usage[b.id]?.count ?? 0) - (usage[a.id]?.count ?? 0) || byName(a, b));
+  return copy.sort(byName);
+}
 import { ArrowLeft, Copy, FolderGit2, Search } from 'lucide-react';
 import { describeApiError } from '../lib/api';
 import { repoApi, type RepoBranches, type RepoService } from '../lib/repos';
@@ -303,6 +335,8 @@ export function matchesRepoQuery(repo: ResourceItem, query: string): boolean {
 export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOperatorToken, onRequestAuth }) => {
   const [openId, setOpenId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<RepoSort>('name');
+  const [usage, setUsage] = useState<Usage>(() => loadRepoUsage());
   // undefined = still checking; folders that are not Git checkouts are not shown at all.
   const [gitIds, setGitIds] = useState<Set<string> | undefined>(undefined);
   const opened = repos.find((r) => r.id === openId);
@@ -323,9 +357,14 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
   }, [repos.length]);
 
   const visible = useMemo(
-    () => (gitIds ? repos.filter((r) => gitIds.has(r.id) && matchesRepoQuery(r, query)) : []),
-    [repos, gitIds, query],
+    () => (gitIds ? sortRepos(repos.filter((r) => gitIds.has(r.id) && matchesRepoQuery(r, query)), sort, usage) : []),
+    [repos, gitIds, query, sort, usage],
   );
+
+  const open = (id: string) => {
+    setUsage((cur) => recordRepoOpened(cur, id));
+    setOpenId(id);
+  };
 
   if (opened) {
     return (
@@ -342,6 +381,17 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
             Perubahan di repo nggak pernah otomatis. Ganti branch hanya jalan kalau kamu menekan tombolnya.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Urutkan repository"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as RepoSort)}
+          className="bg-slate-900 border border-slate-700 rounded-md px-2 py-1.5 text-xs text-slate-200"
+        >
+          <option value="name">Nama (A–Z)</option>
+          <option value="recent">Terakhir dibuka</option>
+          <option value="frequent">Paling sering dibuka</option>
+        </select>
         <label className="relative w-72 max-w-full">
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
@@ -353,6 +403,7 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
             className="w-full bg-slate-900 border border-slate-700 rounded-md pl-8 pr-2.5 py-1.5 text-xs text-slate-200"
           />
         </label>
+        </div>
       </div>
       {gitIds === undefined && <div className="text-xs text-slate-500">Memeriksa repository…</div>}
       {gitIds !== undefined && visible.length === 0 && (
@@ -367,7 +418,7 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
             repo={r}
             hasOperatorToken={hasOperatorToken}
             onRequestAuth={onRequestAuth}
-            onOpen={() => setOpenId(r.id)}
+            onOpen={() => open(r.id)}
           />
         ))}
       </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -25,6 +25,23 @@ interface RuntimeControlCenterProps {
   showToast: (text: string, kind?: 'info' | 'warn' | 'error') => void;
 }
 
+/** Every word of the query must appear somewhere in the row (name, type, port, PID, status, ownership). */
+export function matchesLedgerQuery(svc: any, query: string): boolean {
+  const haystack = [
+    svc.canonical_name,
+    svc.resource_type,
+    svc.health_status,
+    svc.ownership_mode,
+    svc.active_port,
+    svc.active_pid,
+    svc.metadata?.default_port,
+  ]
+    .filter((v) => v !== null && v !== undefined)
+    .join(' ')
+    .toLowerCase();
+  return query.trim().toLowerCase().split(/\s+/).filter(Boolean).every((w) => haystack.includes(w));
+}
+
 export const RuntimeControlCenter: React.FC<RuntimeControlCenterProps> = ({
   onSelectResource,
   onOpenLogsForResource,
@@ -33,6 +50,8 @@ export const RuntimeControlCenter: React.FC<RuntimeControlCenterProps> = ({
   const [profiles, setProfiles] = useState<any[]>([]);
   const [healthcheck, setHealthcheck] = useState<any | null>(null);
   const [services, setServices] = useState<any[]>([]);
+  const [ledgerQuery, setLedgerQuery] = useState('');
+  const visibleLedger = useMemo(() => services.filter((svc) => matchesLedgerQuery(svc, ledgerQuery)), [services, ledgerQuery]);
   const [loading, setLoading] = useState<boolean>(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [triageData, setTriageData] = useState<any | null>(null);
@@ -384,15 +403,25 @@ export const RuntimeControlCenter: React.FC<RuntimeControlCenterProps> = ({
               Service & Daemon Process Ownership Ledger (ADR-029)
             </h3>
           </div>
-          <span className="text-[11px] text-slate-400">
-            Cockpit-spawned processes are tagged <code className="text-cyan-300">MANAGED</code> · External processes are protected by <code className="text-amber-300">OBSERVED_EXTERNAL</code> safety gate
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="search"
+              aria-label="Cari service atau daemon"
+              placeholder="Cari nama, port, PID, status…"
+              value={ledgerQuery}
+              onChange={(e) => setLedgerQuery(e.target.value)}
+              className="bg-slate-950 border border-slate-700 rounded-md px-2.5 py-1 text-xs text-slate-200 w-64 max-w-full"
+            />
+            <span className="text-[11px] text-slate-400">
+              Cockpit-spawned processes are tagged <code className="text-cyan-300">MANAGED</code> · External processes are protected by <code className="text-amber-300">OBSERVED_EXTERNAL</code> safety gate
+            </span>
+          </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[28rem]">
           <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-800 text-[11px] font-semibold uppercase text-slate-400 bg-slate-950/40">
+            <thead className="sticky top-0 z-10">
+              <tr className="border-b border-slate-800 text-[11px] font-semibold uppercase text-slate-400 bg-slate-950">
                 <th className="py-2.5 px-4">Service / Daemon</th>
                 <th className="py-2.5 px-3">Type</th>
                 <th className="py-2.5 px-3">Port / PID</th>
@@ -402,7 +431,7 @@ export const RuntimeControlCenter: React.FC<RuntimeControlCenterProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 text-xs">
-              {services.map((svc) => {
+              {visibleLedger.map((svc) => {
                 const port =
                   svc.active_port || svc.metadata?.default_port || svc.metadata?.port || null;
                 const isRunning = svc.health_status === 'HEALTHY' || Boolean(svc.active_pid);
