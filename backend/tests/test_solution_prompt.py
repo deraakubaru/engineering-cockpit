@@ -74,3 +74,33 @@ def test_api_builds_prompt_from_registered_repo_and_refuses_unknown_repo(client:
 
     unknown = client.post(f"/api/v1/work-tasks/{task['id']}/solution-prompt", json={"repo_names": ["nope"]})
     assert unknown.status_code == 422
+
+
+def test_task_repos_and_planned_repos_flow_into_the_prompt(client: TestClient, db_session: Session, tmp_path: Path) -> None:
+    from app.db.models import Workspace
+
+    ws = Workspace(slug="ws-task-links", name="ws-task-links")
+    db_session.add(ws)
+    db_session.commit()
+    web = Resource(canonical_name="web-links", resource_type="REPOSITORY", fingerprint="fp-web-links",
+                   registry_status="REGISTERED", physical_path=str(tmp_path))
+    db_session.add(web)
+    db_session.commit()
+
+    task = client.post("/api/v1/work-tasks", json={
+        "title": "Export", "workspace_id": ws.id, "repo_names": ["web-links"],
+        "planned_repos": [{"name": "export-service", "purpose": "service baru untuk CSV"}],
+    }).json()
+    assert task["workspace_id"] == ws.id
+    assert task["repo_names"] == ["web-links"]
+    assert task["planned_repos"] == [{"name": "export-service", "purpose": "service baru untuk CSV"}]
+
+    body = client.post(f"/api/v1/work-tasks/{task['id']}/solution-prompt", json={}).json()
+    assert "**web-links**" in body["prompt"]
+    assert "export-service" in body["prompt"] and "jangan mengasumsikan isinya" in body["prompt"]
+    assert body["planned"] == ["export-service"]
+
+    refused = client.post("/api/v1/work-tasks", json={"title": "X", "repo_names": ["belum-ada"]})
+    assert refused.status_code == 422
+    bad_ws = client.post("/api/v1/work-tasks", json={"title": "X", "workspace_id": "nope"})
+    assert bad_ws.status_code == 422

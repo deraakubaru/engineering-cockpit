@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { describeApiError } from '../lib/api';
-import { stageLabel, workTaskApi, type WorkTask } from '../lib/workTasks';
+import { stageLabel, workTaskApi, type TaskLinks, type WorkTask } from '../lib/workTasks';
+import { TaskLinksFields } from './TaskLinksFields';
 import { SolutionPromptPanel } from './SolutionPromptPanel';
 
 /** One task on its own page: details, stage, and history. Sections for solution, branches and tests come next. */
@@ -9,6 +10,7 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
   const [task, setTask] = useState<WorkTask | null>(null);
   const [stages, setStages] = useState<string[]>([]);
   const [draft, setDraft] = useState({ title: '', reference: '', description: '' });
+  const [links, setLinks] = useState<TaskLinks>({ workspace_id: null, repo_names: [], planned_repos: [] });
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -19,6 +21,7 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
       const t = await workTaskApi.get(taskId);
       setTask(t);
       setDraft({ title: t.title, reference: t.reference ?? '', description: t.description });
+      setLinks({ workspace_id: t.workspace_id, repo_names: t.repo_names, planned_repos: t.planned_repos });
       setError(null);
       const list = await workTaskApi.list(true);
       setStages(list.stages);
@@ -36,7 +39,7 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
     setBusy(true);
     setSaved(false);
     try {
-      const t = await workTaskApi.update(taskId, { title: draft.title, reference: draft.reference, description: draft.description });
+      const t = await workTaskApi.update(taskId, { title: draft.title, reference: draft.reference, description: draft.description, ...links });
       setTask(t);
       setSaved(true);
       setEditing(false);
@@ -157,6 +160,7 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
                   className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
                   placeholder="Nomor referensi dari sistem luar"
                 />
+                <TaskLinksFields value={links} onChange={setLinks} />
                 <textarea
                   aria-label="Deskripsi task"
                   rows={14}
@@ -180,7 +184,7 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
             </div>
           )}
 
-          <SolutionPromptPanel taskId={taskId} />
+          <SolutionPromptPanel taskId={taskId} initialRepos={task.repo_names} />
 
           {['Branch dan repo', 'Test case', 'Laporan'].map((name) => (
             <section key={name} className="rounded-xl border border-dashed border-slate-700 p-5">

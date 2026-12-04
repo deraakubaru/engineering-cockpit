@@ -6,6 +6,9 @@ export interface WorkTask {
   reference: string | null;
   title: string;
   description: string;
+  workspace_id: string | null;
+  repo_names: string[];
+  planned_repos: PlannedRepo[];
   stage: string;
   stage_index: number;
   stage_count: number;
@@ -15,6 +18,17 @@ export interface WorkTask {
   updated_at: string | null;
   submitted_at: string | null;
   history: { from: string; to: string; at: string }[];
+}
+
+export interface PlannedRepo {
+  name: string;
+  purpose: string;
+}
+
+export interface TaskLinks {
+  workspace_id: string | null;
+  repo_names: string[];
+  planned_repos: PlannedRepo[];
 }
 
 export interface WorkTaskList {
@@ -33,8 +47,8 @@ export interface SolutionPromptInput {
 export const workTaskApi = {
   list: (includeDone = false) => apiGet<WorkTaskList>(`/work-tasks${includeDone ? '?include_done=true' : ''}`),
   get: (id: string) => apiGet<WorkTask>(`/work-tasks/${encodeURIComponent(id)}`),
-  create: (body: { title: string; reference?: string; description?: string }) => apiPost<WorkTask>('/work-tasks', body),
-  update: (id: string, body: { title?: string; reference?: string; description?: string }) =>
+  create: (body: { title: string; reference?: string; description?: string } & Partial<TaskLinks>) => apiPost<WorkTask>('/work-tasks', body),
+  update: (id: string, body: { title?: string; reference?: string; description?: string } & Partial<TaskLinks>) =>
     apiPatch<WorkTask>(`/work-tasks/${encodeURIComponent(id)}`, body),
   changeStage: (id: string, stage: string) => apiPost<WorkTask>(`/work-tasks/${encodeURIComponent(id)}/stage`, { stage }),
   solutionPrompt: (id: string, body: SolutionPromptInput) =>

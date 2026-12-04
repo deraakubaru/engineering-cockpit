@@ -10,9 +10,9 @@ interface EvidenceDraft {
 }
 
 /** Build the prompt for an initial solution from the chosen repos, module, feature, constraints and evidence. */
-export const SolutionPromptPanel: React.FC<{ taskId: string }> = ({ taskId }) => {
+export const SolutionPromptPanel: React.FC<{ taskId: string; initialRepos?: string[] }> = ({ taskId, initialRepos = [] }) => {
   const [repos, setRepos] = useState<ResourceItem[]>([]);
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState<string[]>(initialRepos);
   const [module, setModule] = useState('');
   const [feature, setFeature] = useState('');
   const [constraints, setConstraints] = useState('');

@@ -236,3 +236,8 @@ class WorkTask(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     stage_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("workspaces.id", ondelete="SET NULL"), nullable=True, index=True)
+    # Registered repos picked for this task (canonical names). Optional; can be filled in later.
+    repo_names: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Repos that do not exist yet: [{"name": ..., "purpose": ...}]. Not checked against git.
+    planned_repos: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default="[]")

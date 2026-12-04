@@ -11,7 +11,7 @@ beforeEach(() => {
 const STAGES = ['DITERIMA', 'SOLUSI_AWAL', 'BRANCH_SIAP', 'PLANNING', 'DIKERJAKAN', 'DITEST', 'SIAP_SUBMIT', 'DISUBMIT'];
 
 const task: WorkTask = {
-  id: 't1', reference: 'TKT-42', title: 'Fix export', description: 'Export gagal', stage: 'SOLUSI_AWAL', stage_index: 1,
+  id: 't1', reference: 'TKT-42', title: 'Fix export', description: 'Export gagal', workspace_id: null, repo_names: [], planned_repos: [], stage: 'SOLUSI_AWAL', stage_index: 1,
   stage_count: 8, next_step: 'Siapkan branch di repo terkait.', can_advance: true, created_at: null, updated_at: null,
   submitted_at: null, history: [{ from: 'DITERIMA', to: 'SOLUSI_AWAL', at: '2026-12-04T10:00:00Z' }],
 };
@@ -40,7 +40,7 @@ describe('WorkTaskDetail', () => {
     fireEvent.change(title, { target: { value: 'Fix export CSV' } });
     fireEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
 
-    await waitFor(() => expect(update).toHaveBeenCalledWith('t1', { title: 'Fix export CSV', reference: 'TKT-42', description: 'Export gagal' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith('t1', expect.objectContaining({ title: 'Fix export CSV', reference: 'TKT-42', description: 'Export gagal' })));
   });
 
   it('goes back when asked', async () => {

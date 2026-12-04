@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { describeApiError } from '../lib/api';
-import { stageLabel, workTaskApi, type WorkTask } from '../lib/workTasks';
+import { stageLabel, workTaskApi, type TaskLinks, type WorkTask } from '../lib/workTasks';
+import { TaskLinksFields } from './TaskLinksFields';
 
 /** Active work tasks, with the next step for each and buttons to move one stage. */
 export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = ({ onOpen }) => {
@@ -9,7 +10,9 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const emptyLinks: TaskLinks = { workspace_id: null, repo_names: [], planned_repos: [] };
   const [draft, setDraft] = useState({ title: '', reference: '', description: '' });
+  const [links, setLinks] = useState<TaskLinks>(emptyLinks);
 
   const load = async () => {
     try {
@@ -43,8 +46,9 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
     if (!draft.title.trim()) return;
     setError(null);
     try {
-      await workTaskApi.create({ title: draft.title, reference: draft.reference, description: draft.description });
+      await workTaskApi.create({ title: draft.title, reference: draft.reference, description: draft.description, ...links });
       setDraft({ title: '', reference: '', description: '' });
+      setLinks(emptyLinks);
       setAdding(false);
       await load();
     } catch (err) {
@@ -88,6 +92,7 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
             onChange={(e) => setDraft({ ...draft, description: e.target.value })}
             className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
           />
+          <TaskLinksFields value={links} onChange={setLinks} />
           <button
             onClick={() => void create()}
             disabled={!draft.title.trim()}

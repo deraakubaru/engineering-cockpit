@@ -83,7 +83,13 @@ def build_solution_prompt(
     feature: str,
     constraints: str,
     evidence: list[Evidence],
+    planned: list[tuple[str, str]] | None = None,
 ) -> str:
+    planned_lines = "\n".join(
+        f"- **{name}** (belum ada di Cockpit; tidak ada folder atau branch yang bisa dicek): {purpose or 'tujuan belum dijelaskan'}"
+        for name, purpose in (planned or [])
+    )
+    planned_block = planned_lines or "(tidak ada repo rencana)"
     return f"""# Tugas
 Referensi: {reference or '-'}
 Judul: {title}
@@ -95,6 +101,9 @@ Deskripsi asli dari sistem luar (apa adanya, bisa kurang lengkap):
 
 # Lokasi (dari Cockpit; buka ini dulu sebelum mencari di tempat lain)
 {_repo_block(repos)}
+
+Repo rencana (belum dibuat; jangan mengasumsikan isinya):
+{planned_block}
 - Modul: {module.strip() or '-'}
 - Fitur: {feature.strip() or '-'}
 
