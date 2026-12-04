@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { describeApiError } from '../lib/api';
 import { stageLabel, workTaskApi, type WorkTask } from '../lib/workTasks';
+import { SolutionPromptPanel } from './SolutionPromptPanel';
 
 /** One task on its own page: details, stage, and history. Sections for solution, branches and tests come next. */
 export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = ({ taskId, onBack }) => {
@@ -194,7 +195,9 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
             </div>
           )}
 
-          {['Solusi', 'Branch dan repo', 'Test case', 'Laporan'].map((name) => (
+          <SolutionPromptPanel taskId={taskId} />
+
+          {['Branch dan repo', 'Test case', 'Laporan'].map((name) => (
             <section key={name} className="rounded-xl border border-dashed border-slate-700 p-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-400">{name}</h2>

@@ -1,7 +1,12 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { WorkTaskDetail } from '../WorkTaskDetail';
+import * as api from '../../lib/api';
 import { workTaskApi, type WorkTask } from '../../lib/workTasks';
+
+beforeEach(() => {
+  vi.spyOn(api, 'apiGet').mockResolvedValue([]);
+});
 
 const STAGES = ['DITERIMA', 'SOLUSI_AWAL', 'BRANCH_SIAP', 'PLANNING', 'DIKERJAKAN', 'DITEST', 'SIAP_SUBMIT', 'DISUBMIT'];
 
@@ -22,7 +27,7 @@ describe('WorkTaskDetail', () => {
     expect(await screen.findByRole('heading', { name: 'Fix export' })).toBeInTheDocument();
     expect(screen.getByText(/Tahap 2 dari 8/)).toBeInTheDocument();
     expect(screen.getByText(/Diterima → Solusi awal/)).toBeInTheDocument();
-    expect(screen.getAllByText('akan dibahas')).toHaveLength(4);
+    expect(screen.getAllByText('akan dibahas')).toHaveLength(3);
   });
 
   it('saves edits to title and description', async () => {

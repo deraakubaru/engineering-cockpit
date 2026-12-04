@@ -22,6 +22,14 @@ export interface WorkTaskList {
   stages: string[];
 }
 
+export interface SolutionPromptInput {
+  repo_names: string[];
+  module: string;
+  feature: string;
+  constraints: string;
+  evidence: { label: string; text: string }[];
+}
+
 export const workTaskApi = {
   list: (includeDone = false) => apiGet<WorkTaskList>(`/work-tasks${includeDone ? '?include_done=true' : ''}`),
   get: (id: string) => apiGet<WorkTask>(`/work-tasks/${encodeURIComponent(id)}`),
@@ -29,6 +37,8 @@ export const workTaskApi = {
   update: (id: string, body: { title?: string; reference?: string; description?: string }) =>
     apiPatch<WorkTask>(`/work-tasks/${encodeURIComponent(id)}`, body),
   changeStage: (id: string, stage: string) => apiPost<WorkTask>(`/work-tasks/${encodeURIComponent(id)}/stage`, { stage }),
+  solutionPrompt: (id: string, body: SolutionPromptInput) =>
+    apiPost<{ prompt: string; repos: string[] }>(`/work-tasks/${encodeURIComponent(id)}/solution-prompt`, body),
 };
 
 /** Stage label shown to the operator, e.g. SOLUSI_AWAL -> "Solusi awal". */
