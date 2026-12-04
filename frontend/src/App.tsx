@@ -46,6 +46,12 @@ export default function App() {
 
   // Registry
   const [overview, setOverview] = useState<any | null>(null);
+  // Bumped to ask the Projects & Workspaces page to open its guided setup wizard.
+  const [openWizardSignal, setOpenWizardSignal] = useState(0);
+  const goCreateWorkspace = useCallback(() => {
+    setActiveDomain('WORKSPACES');
+    setOpenWizardSignal((n) => n + 1);
+  }, []);
   const [registrySummary, setRegistrySummary] = useState<any | null>(null);
   const [resources, setResources] = useState<ResourceItem[]>([]);
   const [activeCategory, setActiveCategory] = useState<string>(initialUrl.cat);
@@ -460,6 +466,7 @@ export default function App() {
           {/* Projects & Workspaces (ADR-002..007) */}
           {activeDomain === 'WORKSPACES' && (
             <WorkspacesDomainPanel
+              openWizardSignal={openWizardSignal}
               selectedWorkspaceId={selectedWorkspaceId}
               candidateCount={registrySummary?.by_status?.CANDIDATE ?? 0}
               onSelectWorkspace={handleWorkspaceSwitch}
@@ -549,6 +556,7 @@ export default function App() {
               hasOperatorToken={auth.hasOperatorToken}
               onRequestAuth={auth.openAuthModal}
               onReposChanged={() => loadDomainData()}
+              onCreateWorkspace={goCreateWorkspace}
             />
           )}
 

@@ -42,6 +42,7 @@ export interface RepoControlViewProps {
   hasOperatorToken: boolean;
   onRequestAuth: () => void;
   onReposChanged?: () => void | Promise<void>;
+  onCreateWorkspace?: () => void;
 }
 
 interface RepoState {
@@ -334,7 +335,13 @@ export function matchesRepoQuery(repo: ResourceItem, query: string): boolean {
 }
 
 /** Repositories: a grid of cards with quick actions; "Buka" opens one repo's page. */
-export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOperatorToken, onRequestAuth, onReposChanged }) => {
+export const RepoControlView: React.FC<RepoControlViewProps> = ({
+  repos,
+  hasOperatorToken,
+  onRequestAuth,
+  onReposChanged,
+  onCreateWorkspace,
+}) => {
   const [openId, setOpenId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<RepoSort>('name');
@@ -395,7 +402,7 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
           <option value="recent">Terakhir dibuka</option>
           <option value="frequent">Paling sering dibuka</option>
         </select>
-        <RepoProvisionPanel onChanged={() => onReposChanged?.()} />
+        <RepoProvisionPanel onChanged={() => onReposChanged?.()} onCreateWorkspace={() => onCreateWorkspace?.()} />
         <label className="relative w-72 max-w-full">
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input

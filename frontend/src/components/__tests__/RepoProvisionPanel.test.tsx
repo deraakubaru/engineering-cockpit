@@ -13,7 +13,7 @@ describe('RepoProvisionPanel', () => {
     vi.spyOn(api, 'apiGet').mockResolvedValue(WS);
     const clone = vi.spyOn(repoProvisionApi, 'clone').mockResolvedValue({ id: 'r1', canonical_name: 'backend-export', physical_path: 'C:/x' });
     const onChanged = vi.fn();
-    render(<RepoProvisionPanel onChanged={onChanged} />);
+    render(<RepoProvisionPanel onChanged={onChanged} onCreateWorkspace={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Tambah repo' }));
     fireEvent.change(await screen.findByLabelText('URL GitHub'), { target: { value: 'https://github.com/owner/backend-export' } });
@@ -28,7 +28,7 @@ describe('RepoProvisionPanel', () => {
     vi.spyOn(api, 'apiGet').mockResolvedValue(WS);
     vi.spyOn(api, 'apiPost').mockResolvedValue({ path: 'C:\laragon\www\legacy' });
     const register = vi.spyOn(repoProvisionApi, 'register').mockResolvedValue({ id: 'r2', canonical_name: 'legacy', physical_path: 'C:\laragon\www\legacy' });
-    render(<RepoProvisionPanel onChanged={vi.fn()} />);
+    render(<RepoProvisionPanel onChanged={vi.fn()} onCreateWorkspace={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Tambah repo' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Daftarkan folder yang sudah ada' }));
@@ -45,7 +45,7 @@ describe('RepoProvisionPanel', () => {
   it('shows the server reason when a clone is refused', async () => {
     vi.spyOn(api, 'apiGet').mockResolvedValue(WS);
     vi.spyOn(repoProvisionApi, 'clone').mockRejectedValue(new api.ApiError('POST', '/x', 422, { message: 'Hanya URL GitHub yang diterima' }));
-    render(<RepoProvisionPanel onChanged={vi.fn()} />);
+    render(<RepoProvisionPanel onChanged={vi.fn()} onCreateWorkspace={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Tambah repo' }));
     fireEvent.change(await screen.findByLabelText('URL GitHub'), { target: { value: 'https://evil.com/a/b' } });
     fireEvent.change(screen.getByLabelText('Nama folder baru'), { target: { value: 'x' } });
@@ -53,24 +53,15 @@ describe('RepoProvisionPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Hanya URL GitHub yang diterima');
   });
 
-  it('creates a missing workspace inline, picking its root folder, and selects it for the repo', async () => {
-    const list = vi.spyOn(api, 'apiGet').mockResolvedValue(WS);
-    const post = vi.spyOn(api, 'apiPost').mockImplementation(async (path: string, body?: any) => {
-      if (path === '/repositories/pick-folder') return { path: 'D:\projects' } as any;
-      if (path === '/workspaces') return { id: 'w9', name: body.name } as any;
-      throw new Error('unexpected ' + path);
-    });
-    render(<RepoProvisionPanel onChanged={vi.fn()} />);
+  it('sends the operator to Projects & Workspaces when they want a new workspace', async () => {
+    vi.spyOn(api, 'apiGet').mockResolvedValue(WS);
+    const onCreateWorkspace = vi.fn();
+    render(<RepoProvisionPanel onChanged={vi.fn()} onCreateWorkspace={onCreateWorkspace} />);
     fireEvent.click(screen.getByRole('button', { name: 'Tambah repo' }));
 
     fireEvent.change(await screen.findByLabelText('Workspace tujuan'), { target: { value: '__new__' } });
-    fireEvent.change(screen.getByLabelText('Nama workspace baru'), { target: { value: 'Export Team' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Pilih folder root…' }));
-    await waitFor(() => expect(screen.getByText('D:\projects')).toBeInTheDocument());
-    list.mockResolvedValue([...WS, { id: 'w9', name: 'Export Team' }]);
-    fireEvent.click(screen.getByRole('button', { name: 'Buat workspace' }));
 
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/workspaces', expect.objectContaining({ name: 'Export Team', slug: 'export-team', root_paths: ['D:\projects'] })));
-    await waitFor(() => expect(screen.getByLabelText('Workspace tujuan')).toHaveValue('w9'));
+    expect(onCreateWorkspace).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: 'Tambah repo' })).toBeNull();
   });
 });

@@ -36,6 +36,7 @@ import { RiskConfirmRequest } from './RiskConfirmationModal';
 import { WorkspaceWizardModal } from './WorkspaceWizardModal';
 
 export const WorkspacesDomainPanel: React.FC<{
+  openWizardSignal?: number;
   selectedWorkspaceId: string | null;
   candidateCount: number;
   onSelectWorkspace: (workspaceId: string | null) => void;
@@ -46,6 +47,7 @@ export const WorkspacesDomainPanel: React.FC<{
   onRequestConfirm: (req: RiskConfirmRequest) => void;
   showToast: (text: string, kind?: 'info' | 'warn' | 'error') => void;
 }> = ({
+  openWizardSignal,
   selectedWorkspaceId,
   candidateCount,
   onSelectWorkspace,
@@ -57,6 +59,11 @@ export const WorkspacesDomainPanel: React.FC<{
   showToast,
 }) => {
   const [workspaces, setWorkspaces] = useState<any[]>([]);
+  useEffect(() => {
+    if (openWizardSignal) setShowCreateForm(true);
+    // Runs when another page asks for the wizard; the signal only ever increases.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openWizardSignal]);
   const [loading, setLoading] = useState<boolean>(false);
 
   // Create wizard modal state (ADR-005)
@@ -248,7 +255,11 @@ export const WorkspacesDomainPanel: React.FC<{
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <RepoProvisionPanel onChanged={() => onWorkspaceMutated()} defaultWorkspaceId={selectedWorkspaceId} />
+          <RepoProvisionPanel
+            onChanged={() => onWorkspaceMutated()}
+            defaultWorkspaceId={selectedWorkspaceId}
+            onCreateWorkspace={() => setShowCreateForm(true)}
+          />
           <button
             onClick={() => setShowCreateForm((v) => !v)}
             className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
