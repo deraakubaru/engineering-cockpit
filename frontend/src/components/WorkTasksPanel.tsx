@@ -3,7 +3,7 @@ import { describeApiError } from '../lib/api';
 import { stageLabel, workTaskApi, type WorkTask } from '../lib/workTasks';
 
 /** Active work tasks, with the next step for each and buttons to move one stage. */
-export const WorkTasksPanel: React.FC = () => {
+export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = ({ onOpen }) => {
   const [tasks, setTasks] = useState<WorkTask[] | null>(null);
   const [stages, setStages] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +126,14 @@ export const WorkTasksPanel: React.FC = () => {
                   </div>
                 </div>
                 <div className="flex gap-2 shrink-0">
+                  {onOpen && (
+                    <button
+                      onClick={() => onOpen(t.id)}
+                      className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200"
+                    >
+                      Buka
+                    </button>
+                  )}
                   {prev && (
                     <button
                       onClick={() => void move(t, prev)}

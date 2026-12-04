@@ -24,6 +24,7 @@ export interface WorkTaskList {
 
 export const workTaskApi = {
   list: (includeDone = false) => apiGet<WorkTaskList>(`/work-tasks${includeDone ? '?include_done=true' : ''}`),
+  get: (id: string) => apiGet<WorkTask>(`/work-tasks/${encodeURIComponent(id)}`),
   create: (body: { title: string; reference?: string; description?: string }) => apiPost<WorkTask>('/work-tasks', body),
   update: (id: string, body: { title?: string; reference?: string; description?: string }) =>
     apiPatch<WorkTask>(`/work-tasks/${encodeURIComponent(id)}`, body),

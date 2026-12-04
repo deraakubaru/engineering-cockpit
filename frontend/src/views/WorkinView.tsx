@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { NavDomain } from '../shell/types';
 import { WorkTasksPanel } from '../components/WorkTasksPanel';
+import { WorkTaskDetail } from '../components/WorkTaskDetail';
 
 export interface WorkinViewProps {
   overview: any | null;
@@ -36,9 +37,14 @@ const Go: React.FC<{ label: string; onClick: () => void }> = ({ label, onClick }
 );
 
 export const WorkinView: React.FC<WorkinViewProps> = ({ overview, onNavigate }) => {
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const counts = overview?.counts ?? {};
   const attention: any[] = overview?.attention_repositories ?? [];
   const events: any[] = (overview?.recent_events ?? []).slice(0, 5);
+
+  if (openTaskId) {
+    return <WorkTaskDetail key={openTaskId} taskId={openTaskId} onBack={() => setOpenTaskId(null)} />;
+  }
 
   return (
     <div className="space-y-5" data-testid="workin">
@@ -49,7 +55,7 @@ export const WorkinView: React.FC<WorkinViewProps> = ({ overview, onNavigate }) 
         </p>
       </div>
 
-      <WorkTasksPanel />
+      <WorkTasksPanel onOpen={setOpenTaskId} />
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
 
