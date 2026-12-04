@@ -1,6 +1,7 @@
 """Harness mapping, contract audits and the baseline lifecycle (Domain G, H1–H2.5)."""
 
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -65,7 +66,7 @@ from app.api.v1.permissions import (
 )
 from pydantic import BaseModel, Field
 
-from app.db.models import DriftTaskClaim, DriftTaskDispatch, Workspace
+from app.db.models import DriftTaskClaim, DriftTaskDispatch, Resource, Workspace, WorkspaceResource
 from app.domains.governance.agent_dispatch import (
     AgentDispatchError,
     AgentRunBusyError,
@@ -73,6 +74,7 @@ from app.domains.governance.agent_dispatch import (
     start_dispatch,
 )
 from app.domains.governance.drift_tasks import build_task_list
+from app.domains.governance.doc_check import check_folder_docs
 
 router = APIRouter()
 
@@ -351,6 +353,39 @@ def get_drift_dispatch_endpoint(workspace_id: str, dispatch_id: str, db: Session
     if row is None or row.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="Dispatch not found")
     return serialize_dispatch(row, include_log=True)
+
+
+@router.get("/workspaces/{workspace_id}/harness/doc-check")
+def get_doc_check_endpoint(workspace_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Read-only: do the agent docs (AGENTS.md, README.md, ...) still match the folders they describe?"""
+    ws = db.get(Workspace, workspace_id)
+    if ws is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    targets: list[tuple[str, Path]] = [(f"workspace root {root}", Path(root)) for root in (ws.root_paths or [])]
+    repos = (
+        db.query(Resource)
+        .join(WorkspaceResource, WorkspaceResource.resource_id == Resource.id)
+        .filter(WorkspaceResource.workspace_id == workspace_id)
+        .all()
+    )
+    targets += [(r.canonical_name, Path(r.physical_path)) for r in repos if r.physical_path and (Path(r.physical_path) / ".git").exists()]
+
+    seen: set[str] = set()
+    checks: list[dict[str, Any]] = []
+    for label, folder in targets:
+        if not folder.is_dir():
+            continue
+        result = check_folder_docs(folder)
+        if result["folder"] in seen:
+            continue
+        seen.add(result["folder"])
+        result["label"] = label
+        checks.append(result)
+    return {
+        "workspace_id": workspace_id,
+        "checks": checks,
+        "finding_count": sum(len(c["findings"]) for c in checks),
+    }
 
 
 @router.post("/workspaces/{workspace_id}/harness/baseline/candidate-with-review")

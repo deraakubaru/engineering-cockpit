@@ -300,7 +300,31 @@ export interface DriftDispatch {
   log_tail?: string;
 }
 
+/** One claim in an agent doc that does not match the folder it describes. Read-only. */
+export interface DocFinding {
+  doc: string;
+  line: number;
+  kind: 'PATH_MISSING' | 'REPO_COUNT_MISMATCH';
+  claim: string;
+  expected: string;
+  actual: string;
+}
+
+export interface DocCheckFolder {
+  label: string;
+  folder: string;
+  docs_checked: string[];
+  findings: DocFinding[];
+}
+
+export interface DocCheckResult {
+  workspace_id: string;
+  checks: DocCheckFolder[];
+  finding_count: number;
+}
+
 export const governanceApi = {
+  docCheck: (id: string) => apiGet<DocCheckResult>(`${ws(id)}/doc-check`),
   mapping: (id: string) => apiGet<HarnessMapping>(`${ws(id)}/mapping`),
   blastRadius: (id: string, resourceId: string) =>
     apiGet<BlastRadius>(`${ws(id)}/blast-radius/${encodeURIComponent(resourceId)}`),
