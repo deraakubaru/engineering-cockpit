@@ -84,6 +84,7 @@ def _base_task(scope: dict[str, Any], kind: str | None) -> dict[str, Any]:
         "classification_code": scope["classification_code"],
         "findings_count": scope["findings_count"],
         "resources": scope.get("resources", []),
+        "tables": scope.get("tables", []),
         "samples": scope.get("samples", []),
         "allowed_limitation_categories": scope.get("allowed_limitation_categories", []),
     }
@@ -123,8 +124,18 @@ def build_task_list(
         task["claimed_at"] = claim["claimed_at"]
         tasks.append(task)
 
+    # Related: another live task names one of the same database tables.
+    # Derived: a COMPOSITE scope is a consequence of database/HTTP findings, so it sorts after them.
+    for task in tasks:
+        task["derived"] = task["domain"] == "COMPOSITE"
+        task["related"] = sorted(
+            other["scope_key"]
+            for other in tasks
+            if other is not task and other["kind"] and task["tables"] and set(task["tables"]) & set(other["tables"])
+        )
+
     order = {"CLAIMED": 0, "OPEN": 1, "RESOLVED": 2}
-    tasks.sort(key=lambda t: (order[t["status"]], t["scope_key"]))
+    tasks.sort(key=lambda t: (order[t["status"]], t["derived"], t["scope_key"]))
     return {
         "workspace_id": plan.get("workspace_id"),
         "evidence_digest": plan.get("evidence_digest"),

@@ -262,6 +262,11 @@ export interface DriftTask {
   resources: string[];
   samples: { title: string | null; resource: string | null; severity: string }[];
   allowed_limitation_categories: string[];
+  tables: string[];
+  /** Scope keys of other open tasks that name one of the same database tables. */
+  related: string[];
+  /** True for COMPOSITE scopes, which are consequences of the database/HTTP findings. */
+  derived: boolean;
   prompt: string | null;
   status: 'OPEN' | 'CLAIMED' | 'RESOLVED';
   claimed_by: string | null;

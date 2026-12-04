@@ -153,6 +153,12 @@ const TaskCard: React.FC<{
             {task.kind ? KIND_LABEL[task.kind] : 'No longer in the audit'} · {task.findings_count} finding
             {task.findings_count === 1 ? '' : 's'} · {task.resources.length} resource{task.resources.length === 1 ? '' : 's'}
           </div>
+          {task.derived && (
+            <div className="text-[11px] text-amber-300">Derived: likely resolves when the database problems it depends on are fixed</div>
+          )}
+          {task.related.length > 0 && (
+            <div className="text-[11px] text-slate-400">Related: {task.related.join(', ')}</div>
+          )}
           {task.status === 'CLAIMED' && <div className="text-[11px] text-blue-300">Claimed by {task.claimed_by}</div>}
           {task.status === 'RESOLVED' && (
             <div className="text-[11px] text-emerald-300">

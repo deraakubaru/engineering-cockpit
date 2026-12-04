@@ -17,6 +17,7 @@ rejected instead of silently accepting findings nobody looked at.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
@@ -96,6 +97,20 @@ def _samples(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+_QUOTED = re.compile(r"'([^']+)'")
+
+
+def _tables(findings: list[dict[str, Any]]) -> list[str]:
+    """Database tables ("schema.table") named in the findings, from every finding, not just samples."""
+    found: set[str] = set()
+    for f in findings:
+        for name in _QUOTED.findall(f.get("title") or ""):
+            parts = name.split(".")
+            if len(parts) >= 2:
+                found.add(".".join(parts[:2]))
+    return sorted(found)
+
+
 def _resources(findings: list[dict[str, Any]]) -> list[str]:
     return sorted({f.get("resource_canonical_name") for f in findings if f.get("resource_canonical_name")})
 
@@ -129,6 +144,7 @@ def build_review_plan(report: dict[str, Any]) -> dict[str, Any]:
             "findings_count": len(items),
             "urn_set_digest": compute_urn_set_digest(_covered(items)),
             "resources": _resources(items),
+            "tables": _tables(items),
             "samples": _samples(items),
         })
 
@@ -142,6 +158,7 @@ def build_review_plan(report: dict[str, Any]) -> dict[str, Any]:
             "urn_set_digest": compute_urn_set_digest(_covered(items)),
             "allowed_limitation_categories": GATING_LIMITATION_CATEGORIES.get(dom, []),
             "resources": _resources(items),
+            "tables": _tables(items),
             "samples": _samples(items),
         })
 
