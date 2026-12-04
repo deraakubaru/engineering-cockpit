@@ -9,7 +9,10 @@ interface WorkspaceOption {
 }
 
 /** Add a repo to a workspace: clone it from GitHub, or register a folder that is already there. */
-export const RepoProvisionPanel: React.FC<{ onChanged: () => void | Promise<void> }> = ({ onChanged }) => {
+export const RepoProvisionPanel: React.FC<{
+  onChanged: () => void | Promise<void>;
+  defaultWorkspaceId?: string | null;
+}> = ({ onChanged, defaultWorkspaceId }) => {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'clone' | 'register'>('clone');
   const [workspaces, setWorkspaces] = useState<WorkspaceOption[]>([]);
@@ -25,7 +28,7 @@ export const RepoProvisionPanel: React.FC<{ onChanged: () => void | Promise<void
     apiGet<WorkspaceOption[]>('/workspaces')
       .then((list) => {
         setWorkspaces(list);
-        setWorkspaceId((cur) => cur || list[0]?.id || '');
+        setWorkspaceId((cur) => cur || defaultWorkspaceId || list[0]?.id || '');
       })
       .catch((err) => setError(describeApiError(err)));
   }, [open]);

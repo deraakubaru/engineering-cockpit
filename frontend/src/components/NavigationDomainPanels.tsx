@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { RepoProvisionPanel } from './RepoProvisionPanel';
 import {
   Activity,
   AlertTriangle,
@@ -247,6 +248,7 @@ export const WorkspacesDomainPanel: React.FC<{
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <RepoProvisionPanel onChanged={() => onWorkspaceMutated()} defaultWorkspaceId={selectedWorkspaceId} />
           <button
             onClick={() => setShowCreateForm((v) => !v)}
             className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
