@@ -5,6 +5,7 @@ import { repoProvisionApi } from '../lib/repoProvision';
 interface WorkspaceOption {
   id: string;
   name: string;
+  root_paths?: string[];
 }
 
 /** Add a repo to a workspace: clone it from GitHub, or register a folder that is already there. */
@@ -49,6 +50,9 @@ export const RepoProvisionPanel: React.FC<{ onChanged: () => void | Promise<void
     }
   };
 
+  const selectedWs = workspaces.find((w) => w.id === workspaceId);
+  const root = selectedWs?.root_paths?.[0] ?? '';
+
   const canSubmit = !busy && !!workspaceId && !!name.trim() && (mode === 'register' || !!url.trim());
 
   return (
@@ -84,11 +88,12 @@ export const RepoProvisionPanel: React.FC<{ onChanged: () => void | Promise<void
                 onClick={() => setMode(m)}
                 className={`text-[11px] px-2.5 py-1 rounded-md ${mode === m ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'}`}
               >
-                {m === 'clone' ? 'Clone dari GitHub' : 'Daftarkan folder yang ada'}
+                {m === 'clone' ? 'Clone dari GitHub (buat baru)' : 'Daftarkan folder yang sudah ada'}
               </button>
             ))}
           </div>
 
+          <label className="block text-[11px] text-slate-400">Workspace</label>
           <select
             aria-label="Workspace tujuan"
             value={workspaceId}
@@ -102,6 +107,12 @@ export const RepoProvisionPanel: React.FC<{ onChanged: () => void | Promise<void
             ))}
           </select>
 
+          <p className="text-[11px] text-slate-400">
+            {mode === 'clone'
+              ? 'Mengunduh repo dari GitHub ke folder baru. Repo asli di GitHub tidak diubah.'
+              : 'Folder ini sudah ada di root workspace dan sudah berupa repo git. Cockpit hanya mendaftarkannya, tidak mengubah isinya.'}
+          </p>
+
           {mode === 'clone' && (
             <input
               aria-label="URL GitHub"
@@ -113,12 +124,14 @@ export const RepoProvisionPanel: React.FC<{ onChanged: () => void | Promise<void
           )}
           <input
             aria-label="Nama folder"
-            placeholder="Nama folder (misalnya: backend-export)"
+            placeholder={mode === 'clone' ? 'Nama folder baru (misalnya: backend-export)' : 'Nama folder yang sudah ada (misalnya: backend-export)'}
             value={name}
             onChange={(e) => setName(e.target.value)}
             className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
           />
-          <p className="text-[11px] text-slate-500">Folder dibuat langsung di dalam root workspace.</p>
+          <p className="text-[11px] text-slate-500 break-all">
+            Lokasi: {root && name.trim() ? `${root}\${name.trim()}` : 'isi nama folder untuk melihat lokasinya'}
+          </p>
 
           <button
             onClick={() => void submit()}
