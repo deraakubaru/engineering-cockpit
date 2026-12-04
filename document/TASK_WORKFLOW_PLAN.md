@@ -239,3 +239,35 @@ Dari laporan ini, dua output untuk sistem luar dibuat otomatis:
 - Cockpit perlu tahu lingkungan mana yang sedang dipakai, dan bukti API harus mencatat lingkungan asalnya.
 - Pertanyaan terbuka: bagaimana alamat tiap lingkungan disimpan (di harness atau di pengaturan), dan apakah pindah lingkungan cukup mengganti alamat dasar saja.
 
+---
+
+## 12. Buat repo (lokal dan GitHub)
+
+### 12a. Keputusan
+- **GitHub** sebagai remote utama.
+- **`gh` CLI** untuk autentikasi dan pembuatan repo. Cockpit tidak menyimpan token sendiri. Prasyarat: `gh` terpasang dan sudah login (`gh auth login`).
+- **Scaffold lengkap** untuk repo baru: `AGENTS.md`, `README.md`, dan `.gitignore`. Harness dokumen sudah ada sejak hari pertama.
+
+### 12b. Tiga kasus
+1. **Sudah ada di GitHub, belum di mesin:** clone ke folder di dalam root workspace, lalu daftarkan.
+2. **Sudah ada di mesin, belum terdaftar:** daftarkan saja.
+3. **Belum ada sama sekali:** (a) buat folder dan `git init` lokal dengan scaffold; (b) buat repo di GitHub, **hanya dengan konfirmasi eksplisit** (nama, owner, visibilitas, default private); (c) commit awal dan push, mengikuti pengecekan kesiapan push (bagian 8a).
+
+### 12c. Pintu masuk
+- **Global** (halaman Repositories): untuk proyek yang tidak terkait task.
+- **Dari task**: repo rencana punya tombol **Buat repo**. Setelah berhasil, entri rencana otomatis tertaut ke repo asli.
+
+### 12d. Aturan
+- Folder repo baru harus berada di dalam root workspace.
+- Nama divalidasi (huruf kecil, tanda hubung), lalu dicek bentrok di folder lokal dan di GitHub sebelum membuat apa pun.
+- Tidak ada langkah yang keluar dari mesin tanpa klik lu sendiri.
+- Jenis pembuatan lain (sandbox dan sebagainya) belum didesain. Disisakan sebagai wadah yang bisa ditambah nanti.
+
+### 12e. Urutan
+1. Daftarkan repo yang sudah ada di mesin, dan clone dari URL GitHub.
+2. Buat repo lokal baru dengan scaffold, dari Repositories dan dari repo rencana di task.
+3. Buat repo di GitHub dengan konfirmasi, dan push awal.
+
+### 12f. Prasyarat
+- Pasang `gh` (`winget install GitHub.cli`), lalu `gh auth login`. Saat ini `gh` belum terpasang di mesin.
+
