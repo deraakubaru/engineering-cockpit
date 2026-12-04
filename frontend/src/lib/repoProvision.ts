@@ -13,3 +13,6 @@ export const repoProvisionApi = {
       body,
     ),
 };
+
+/** Opens the Windows folder dialog on this machine. Returns the chosen absolute path, or null if cancelled. */
+export const pickFolder = () => apiPost<{ path: string | null }>('/repositories/pick-folder', {});

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiGet, describeApiError } from '../lib/api';
-import { repoProvisionApi } from '../lib/repoProvision';
+import { pickFolder, repoProvisionApi } from '../lib/repoProvision';
 
 interface WorkspaceOption {
   id: string;
@@ -22,6 +22,20 @@ export const RepoProvisionPanel: React.FC<{
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+
+  const choose = async () => {
+    setError(null);
+    try {
+      const res = await pickFolder();
+      if (res.path) {
+        setPicked(res.path);
+        setName(res.path.split(/[\/]/).filter(Boolean).pop() ?? '');
+      }
+    } catch (err) {
+      setError(describeApiError(err));
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -125,6 +139,17 @@ export const RepoProvisionPanel: React.FC<{
               className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
             />
           )}
+          {mode === 'register' && (
+            <button
+              onClick={() => void choose()}
+              className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200"
+            >
+              Pilih folder dari komputer…
+            </button>
+          )}
+          {mode === 'register' && picked && (
+            <div className="text-[11px] text-slate-400 break-all">Dipilih: {picked}</div>
+          )}
           <input
             aria-label="Nama folder"
             placeholder={mode === 'clone' ? 'Nama folder baru (misalnya: backend-export)' : 'Nama folder yang sudah ada (misalnya: backend-export)'}
@@ -133,7 +158,7 @@ export const RepoProvisionPanel: React.FC<{
             className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
           />
           <p className="text-[11px] text-slate-500 break-all">
-            Lokasi: {root && name.trim() ? `${root}\${name.trim()}` : 'isi nama folder untuk melihat lokasinya'}
+            Lokasi: {root && name.trim() ? `${root}\\${name.trim()}` : 'isi nama folder untuk melihat lokasinya'}
           </p>
 
           <button

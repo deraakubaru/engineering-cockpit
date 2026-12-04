@@ -95,3 +95,35 @@ def register_repository(workspace_id: str, req: RegisterRequest, db: Session = D
         raise HTTPException(status_code=422, detail=str(exc))
     _audit(db, workspace_id, "repository.register", "SUCCEEDED", f"Registered {name}", params, started)
     return _view(res)
+
+
+@router.post("/repositories/pick-folder")
+def pick_folder_on_this_machine() -> dict[str, Any]:
+    """Open the native Windows folder dialog on this machine and return the chosen path (or null if cancelled).
+
+    Only works because Cockpit runs locally and is reachable only from loopback. The folder is not
+    validated here; registering it checks that it sits directly under the workspace root.
+    """
+    import subprocess
+
+    script = (
+        "Add-Type -AssemblyName System.Windows.Forms;"
+        "$d = New-Object System.Windows.Forms.FolderBrowserDialog;"
+        "$d.Description = 'Pilih folder repo';"
+        "$d.ShowNewFolderButton = $false;"
+        "if ($d.ShowDialog() -eq 'OK') { Write-Output $d.SelectedPath }"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise HTTPException(status_code=422, detail=f"Dialog pilih folder tidak bisa dibuka: {exc}")
+    path = proc.stdout.strip()
+    return {"path": path or None}
