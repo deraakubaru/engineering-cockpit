@@ -1,19 +1,5 @@
 import React from 'react';
-import {
-  Activity,
-  AlertTriangle,
-  Bot,
-  Boxes,
-  CheckCircle2,
-  FileCode2,
-  FolderGit2,
-  LayoutDashboard,
-  Layers,
-  Server,
-  Settings,
-  ShieldCheck,
-  Terminal,
-} from 'lucide-react';
+import { Activity, AlertTriangle, Bot, Boxes, CheckCircle2, FileCode2, FolderGit2, LayoutDashboard, Layers, Server, Settings, ShieldCheck, Terminal, Play } from 'lucide-react';
 import type { NavDomain } from './types';
 
 type Accent = 'blue' | 'cyan' | 'emerald' | 'purple';
@@ -96,6 +82,16 @@ export const DomainSidebar: React.FC<DomainSidebarProps> = ({
   return (
     <aside className="w-60 border-r border-slate-800/80 bg-slate-900/40 p-3 flex flex-col justify-between shrink-0 min-h-0 overflow-y-auto">
       <div className="space-y-4">
+        <NavGroup title="Mulai">
+          <NavItem
+            label="Workin'"
+            icon={<Play className="w-4 h-4 text-emerald-400" />}
+            active={is('WORKIN')}
+            accent="emerald"
+            onClick={() => onNavigate('WORKIN')}
+          />
+        </NavGroup>
+
         <NavGroup title="Workspace">
           <NavItem
             label="Repositories"

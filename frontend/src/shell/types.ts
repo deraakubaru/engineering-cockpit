@@ -1,5 +1,6 @@
 export type NavDomain =
   | 'OVERVIEW'
+  | 'WORKIN'
   | 'REPOS'
   | 'WORKSPACES'
   | 'REGISTRY'

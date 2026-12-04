@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RepoControlView } from './views/RepoControlView';
+import { WorkinView } from './views/WorkinView';
 import { apiGet, apiPost } from './lib/api';
 import { OperatorAuthModal } from './components/OperatorAuthModal';
 import { RuntimeControlCenter } from './components/RuntimeControlCenter';
@@ -539,6 +540,8 @@ export default function App() {
               initialTab="SESSIONS"
             />
           )}
+
+          {activeDomain === 'WORKIN' && <WorkinView overview={overview} onNavigate={setActiveDomain} />}
 
           {activeDomain === 'REPOS' && (
             <RepoControlView
