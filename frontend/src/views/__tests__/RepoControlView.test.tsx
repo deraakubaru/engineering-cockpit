@@ -14,6 +14,11 @@ afterEach(() => vi.restoreAllMocks());
 // Default: every repo in the fixtures is a git checkout. Individual tests override this.
 beforeEach(() => {
   vi.spyOn(repoApi, 'gitCheckoutIds').mockResolvedValue({ ids: ['r1'] });
+  vi.spyOn(repoApi, 'readiness').mockResolvedValue({
+    current_branch: 'main', dirty: false, changed_files: 0, base_branch: 'main',
+    base_vs_remote: { remote_branch: 'origin/main', ahead: 0, behind: 0 }, fetch: { ok: null, error: null, skipped: true },
+    docs: { docs_checked: [], findings: 0, possibly_stale: false, docs_last_changed: null, code_last_changed: null },
+  });
 });
 
 const answerConfirm = async (label: string) => {

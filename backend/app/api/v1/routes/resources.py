@@ -4,10 +4,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.adapters.git_adapter import inspect_git_diff, inspect_git_repository
 from app.adapters.git_branch import BranchSwitchError, list_branches, switch_branch
+from app.adapters.git_readiness import readiness
 from app.api.v1.permissions import get_current_actor
 from app.db.models import (
     Alert,
@@ -646,3 +648,34 @@ def get_repository_git_diff(
         target_ref=target_ref,
         file_path=file_path,
     )
+
+
+class BaseBranchRequest(BaseModel):
+    branch: str = Field(min_length=1, max_length=200)
+
+
+@router.get("/resources/{resource_id}/readiness")
+def get_repository_readiness(resource_id: str, fetch: bool = Query(default=True), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Read-only: base branch vs remote, and whether the harness docs look out of date. `fetch` updates remote refs only."""
+    res = db.query(Resource).filter(Resource.id == resource_id).first()
+    if not res or res.resource_type != "REPOSITORY" or not res.physical_path:
+        raise HTTPException(status_code=404, detail="Repository resource not found")
+    stored = (res.metadata_json or {}).get("base_branch")
+    try:
+        return readiness(Path(res.physical_path), stored_base=stored, fetch=fetch)
+    except BranchSwitchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.post("/resources/{resource_id}/base-branch")
+def set_repository_base_branch(resource_id: str, req: BaseBranchRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Choose the base branch for a repo (e.g. dev for web-daily). It must exist locally; nothing else changes."""
+    res = db.query(Resource).filter(Resource.id == resource_id).first()
+    if not res or res.resource_type != "REPOSITORY" or not res.physical_path:
+        raise HTTPException(status_code=404, detail="Repository resource not found")
+    local = set(list_branches(Path(res.physical_path))["branches"])
+    if req.branch not in local:
+        raise HTTPException(status_code=422, detail=f"Branch '{req.branch}' does not exist locally")
+    res.metadata_json = {**(res.metadata_json or {}), "base_branch": req.branch}
+    db.commit()
+    return {"base_branch": req.branch}

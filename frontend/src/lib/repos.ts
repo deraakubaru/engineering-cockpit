@@ -14,7 +14,21 @@ export interface RepoService {
   registry_status: string;
 }
 
+export interface RepoReadiness {
+  current_branch: string | null;
+  dirty: boolean;
+  changed_files: number;
+  base_branch: string | null;
+  base_vs_remote: { remote_branch: string | null; ahead: number | null; behind: number | null };
+  fetch: { ok: boolean | null; error: string | null; skipped?: boolean };
+  docs: { docs_checked: string[]; findings: number; possibly_stale: boolean; docs_last_changed: string | null; code_last_changed: string | null };
+}
+
 export const repoApi = {
+  readiness: (resourceId: string, fetch: boolean) =>
+    apiGet<RepoReadiness>(`/resources/${encodeURIComponent(resourceId)}/readiness?fetch=${fetch ? 'true' : 'false'}`),
+  setBaseBranch: (resourceId: string, branch: string) =>
+    apiPost<{ base_branch: string }>(`/resources/${encodeURIComponent(resourceId)}/base-branch`, { branch }),
   /** Ids of registered repositories whose folder is a real Git checkout. */
   gitCheckoutIds: () => apiGet<{ ids: string[] }>('/repositories/git-checkouts'),
   branches: (resourceId: string) => apiGet<RepoBranches>(`/resources/${encodeURIComponent(resourceId)}/git/branches`),

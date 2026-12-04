@@ -36,6 +36,7 @@ import { describeApiError } from '../lib/api';
 import { repoApi, type RepoBranches, type RepoService } from '../lib/repos';
 import type { ResourceItem } from '../shell/types';
 import { RepoProvisionPanel } from '../components/RepoProvisionPanel';
+import { RepoReadinessPanel } from '../components/RepoReadiness';
 import { useConfirm } from '../components/ConfirmDialog';
 
 export interface RepoControlViewProps {
@@ -186,6 +187,7 @@ const RepoCard: React.FC<{
         {st.copied && <span className="text-[10px] text-emerald-300 shrink-0">Copied</span>}
       </div>
 
+      <RepoReadinessPanel resourceId={repo.id} branches={st.branches?.branches ?? []} compact />
       {st.error && <div className="text-[11px] text-rose-300" role="alert">{st.error}</div>}
       {st.message && <div className="text-[11px] text-emerald-300" role="status">{st.message}</div>}
       {dirty && <div className="text-[11px] text-amber-300">Uncommitted changes. Branch switching is disabled.</div>}
@@ -280,6 +282,7 @@ const RepoDetail: React.FC<{
           <button onClick={onRequestAuth} className="px-2.5 py-1 rounded-md bg-slate-800 text-slate-200">Masukkan key</button>
         </div>
       )}
+      <RepoReadinessPanel resourceId={repo.id} branches={st.branches?.branches ?? []} hasOperatorToken={hasOperatorToken} />
       {st.error && <div className="text-xs text-rose-300" role="alert">{st.error}</div>}
       {st.message && <div className="text-xs text-emerald-300" role="status">{st.message}</div>}
 
