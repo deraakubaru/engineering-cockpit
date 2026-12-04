@@ -140,7 +140,9 @@ const TaskCard: React.FC<{
   onRelease: () => void;
   onCopy: () => void;
   onRunStarted: (run: DriftDispatch) => void;
-}> = ({ task, workspaceId, latestRun, canMutate, busy, copied, onClaim, onRelease, onCopy, onRunStarted }) => {
+  /** Nested under a root cause: fixed by fixing that root, so no claim or agent run here. */
+  nested?: boolean;
+}> = ({ task, workspaceId, latestRun, canMutate, busy, copied, onClaim, onRelease, onCopy, onRunStarted, nested = false }) => {
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const running = latestRun?.status === 'RUNNING';
@@ -175,7 +177,7 @@ const TaskCard: React.FC<{
               {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} {copied ? 'Copied' : 'Copy prompt'}
             </button>
           )}
-          {task.status === 'CLAIMED' && (
+          {task.status === 'CLAIMED' && !nested && (
             <button
               onClick={() => setSending(true)}
               disabled={!canMutate || busy || running || sending}
@@ -184,7 +186,7 @@ const TaskCard: React.FC<{
               {running ? 'Agent running…' : 'Send to agent'}
             </button>
           )}
-          {task.status === 'OPEN' && (
+          {task.status === 'OPEN' && !nested && (
             <button
               onClick={onClaim}
               disabled={!canMutate || busy}
@@ -193,7 +195,7 @@ const TaskCard: React.FC<{
               Claim
             </button>
           )}
-          {(task.status === 'CLAIMED' || task.status === 'RESOLVED') && (
+          {(task.status === 'CLAIMED' || task.status === 'RESOLVED') && !nested && (
             <button
               onClick={onRelease}
               disabled={!canMutate || busy || running}
@@ -341,7 +343,7 @@ export const DriftTaskPanel: React.FC<DriftTaskPanelProps> = ({
             </h3>
             {items.map((t) => {
               const children = tasks.tasks.filter((c) => c.parent === t.scope_key);
-              const card = (task: DriftTask) => (
+              const card = (task: DriftTask, nested = false) => (
                 <TaskCard
                   key={task.scope_key}
                   task={task}
@@ -354,6 +356,7 @@ export const DriftTaskPanel: React.FC<DriftTaskPanelProps> = ({
                   onClaim={() => void act(task.scope_key, () => governanceApi.claimDriftTask(workspaceId, task.scope_key))}
                   onRelease={() => void act(task.scope_key, () => governanceApi.releaseDriftTask(workspaceId, task.scope_key))}
                   onRunStarted={(run) => setRuns((cur) => [run, ...cur])}
+                  nested={nested}
                 />
               );
               return (
@@ -361,8 +364,10 @@ export const DriftTaskPanel: React.FC<DriftTaskPanelProps> = ({
                   {card(t)}
                   {children.length > 0 && (
                     <div className="pl-6 space-y-2 border-l border-slate-800 ml-3" data-testid={`children-of-${t.scope_key}`}>
-                      <div className="text-[11px] text-slate-500">Caused by the problem above, check after fixing it:</div>
-                      {children.map((c) => card(c))}
+                      <div className="text-[11px] text-slate-500">
+                        Caused by the problem above. Fix that first; if this still shows up in the next audit, it becomes a normal task.
+                      </div>
+                      {children.map((c) => card(c, true))}
                     </div>
                   )}
                 </div>

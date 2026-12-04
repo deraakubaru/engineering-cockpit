@@ -159,4 +159,19 @@ describe('DriftTaskPanel', () => {
     expect(within(nested).getByTestId('task-COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK')).toBeInTheDocument();
     expect(screen.getByText('Open (1)')).toBeInTheDocument();
   });
+
+  it('hides claim, agent and release controls on a nested child, but keeps the prompt', () => {
+    const root = task({ scope_key: 'DATABASE:LIVE_TABLE_MISSING', domain: 'DATABASE', classification_code: 'LIVE_TABLE_MISSING', status: 'CLAIMED', claimed_by: 'me', children: ['COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK'] });
+    const child = task({ scope_key: 'COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK', domain: 'COMPOSITE', classification_code: 'CORRELATED_PERSISTENCE_FAULT_RISK', kind: 'ACCEPT', derived: true, parent: 'DATABASE:LIVE_TABLE_MISSING', status: 'OPEN' });
+    render(
+      <DriftTaskPanel workspaceId="ws" tasks={{ ...LIST, tasks: [root, child], counts: { OPEN: 1, CLAIMED: 1, RESOLVED: 0 } }}
+        dispatches={[]} canMutate onRequestAuth={vi.fn()} onChanged={vi.fn()} />,
+    );
+    const nested = within(screen.getByTestId('children-of-DATABASE:LIVE_TABLE_MISSING')).getByTestId('task-COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK');
+    expect(within(nested).queryByRole('button', { name: 'Claim' })).toBeNull();
+    expect(within(nested).queryByRole('button', { name: /Release|Send to agent/ })).toBeNull();
+    expect(within(nested).getByRole('button', { name: /Copy prompt/ })).toBeInTheDocument();
+    // The root itself keeps its controls
+    expect(within(screen.getByTestId('task-DATABASE:LIVE_TABLE_MISSING')).getByRole('button', { name: 'Send to agent' })).toBeInTheDocument();
+  });
 });
