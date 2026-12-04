@@ -92,7 +92,7 @@ export const RepoProvisionPanel: React.FC<{
         onClick={() => setOpen(true)}
         className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white"
       >
-        Add repo
+        + New Repository
       </button>
 
       {open && (
@@ -100,14 +100,14 @@ export const RepoProvisionPanel: React.FC<{
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Add repo"
+          aria-label="+ New Repository"
           onKeyDown={(e) => {
             if (e.key === 'Escape') setOpen(false);
           }}
         >
           <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-950 p-5 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-100">Add repo</h2>
+              <h2 className="text-sm font-semibold text-slate-100">+ New Repository</h2>
               <button onClick={() => setOpen(false)} className="text-xs text-slate-400 hover:text-slate-200">
                 Close
               </button>
