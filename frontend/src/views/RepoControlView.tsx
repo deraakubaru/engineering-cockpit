@@ -375,7 +375,7 @@ export const RepoControlView: React.FC<RepoControlViewProps> = ({ repos, hasOper
   return (
     <div className="space-y-4" data-testid="repo-control">
       {/* Sticky header: title, sort and search stay visible while the card grid scrolls underneath. */}
-      <div className="sticky top-0 z-20 -mx-6 -mt-6 px-6 pt-6 pb-3 bg-slate-950/95 backdrop-blur border-b border-slate-800/60 flex flex-wrap items-end justify-between gap-3">
+      <div className="sticky top-0 z-20 -mx-6 -mt-6 px-6 pt-6 pb-3 bg-slate-950 border-b border-slate-800/60 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-100">Repositories</h1>
           <p className="text-xs text-slate-400 mt-1">
