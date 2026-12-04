@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { apiGet, describeApiError } from '../lib/api';
+import { apiGet, apiPost, describeApiError } from '../lib/api';
 import { pickFolder, repoProvisionApi } from '../lib/repoProvision';
 
 interface WorkspaceOption {
@@ -33,6 +33,57 @@ export const RepoProvisionPanel: React.FC<{
       })
       .catch((err) => setError(describeApiError(err)));
   }, [open]);
+
+  const NEW_WS = '__new__';
+  const [creatingWs, setCreatingWs] = useState(false);
+  const [newWsName, setNewWsName] = useState('');
+  const [newWsRoot, setNewWsRoot] = useState<string | null>(null);
+  const [wsBusy, setWsBusy] = useState(false);
+
+  const slugify = (text: string) =>
+    text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
+  const onWorkspaceChange = (value: string) => {
+    if (value === NEW_WS) {
+      setCreatingWs(true);
+      return;
+    }
+    setCreatingWs(false);
+    setWorkspaceId(value);
+  };
+
+  const chooseNewRoot = async () => {
+    setError(null);
+    try {
+      const res = await pickFolder();
+      if (res.path) setNewWsRoot(res.path);
+    } catch (err) {
+      setError(describeApiError(err));
+    }
+  };
+
+  const createWorkspace = async () => {
+    setWsBusy(true);
+    setError(null);
+    try {
+      const created = await apiPost<{ id: string; name: string }>('/workspaces', {
+        name: newWsName.trim(),
+        slug: slugify(newWsName),
+        description: '',
+        root_paths: newWsRoot ? [newWsRoot] : [],
+      });
+      const list = await apiGet<WorkspaceOption[]>('/workspaces');
+      setWorkspaces(list);
+      setWorkspaceId(created.id);
+      setCreatingWs(false);
+      setNewWsName('');
+      setNewWsRoot(null);
+    } catch (err) {
+      setError(describeApiError(err));
+    } finally {
+      setWsBusy(false);
+    }
+  };
 
   const selectedWs = workspaces.find((w) => w.id === workspaceId);
   const root = selectedWs?.root_paths?.[0] ?? '';
@@ -70,7 +121,7 @@ export const RepoProvisionPanel: React.FC<{
   };
 
   const canSubmit =
-    !busy && !!workspaceId && (mode === 'clone' ? !!url.trim() && !!name.trim() : !!picked);
+    !busy && !creatingWs && !!workspaceId && (mode === 'clone' ? !!url.trim() && !!name.trim() : !!picked);
 
   return (
     <div data-testid="repo-provision">
@@ -114,8 +165,8 @@ export const RepoProvisionPanel: React.FC<{
             <label className="block text-[11px] text-slate-400">Workspace</label>
             <select
               aria-label="Workspace tujuan"
-              value={workspaceId}
-              onChange={(e) => setWorkspaceId(e.target.value)}
+              value={creatingWs ? NEW_WS : workspaceId}
+              onChange={(e) => onWorkspaceChange(e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
             >
               {workspaces.map((w) => (
@@ -123,7 +174,40 @@ export const RepoProvisionPanel: React.FC<{
                   {w.name}
                 </option>
               ))}
+              <option value={NEW_WS}>+ Workspace baru…</option>
             </select>
+
+            {creatingWs && (
+              <div className="rounded-md border border-slate-700 bg-slate-900/60 p-3 space-y-2">
+                <div className="text-[11px] text-slate-400">Workspace baru: nama, lalu folder root tempat repo-repo-nya berada.</div>
+                <input
+                  aria-label="Nama workspace baru"
+                  placeholder="Nama workspace (misalnya: Export Team)"
+                  value={newWsName}
+                  onChange={(e) => setNewWsName(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
+                />
+                <button
+                  onClick={() => void chooseNewRoot()}
+                  className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200"
+                >
+                  Pilih folder root…
+                </button>
+                <div className="text-[11px] text-slate-500 break-all">{newWsRoot ?? 'Belum ada folder root dipilih.'}</div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => void createWorkspace()}
+                    disabled={wsBusy || !newWsName.trim()}
+                    className="px-3 py-1.5 rounded-md text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white disabled:opacity-40"
+                  >
+                    {wsBusy ? 'Membuat…' : 'Buat workspace'}
+                  </button>
+                  <button onClick={() => setCreatingWs(false)} className="px-3 py-1.5 rounded-md text-xs bg-slate-800 text-slate-300">
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
 
             {mode === 'clone' ? (
               <>
@@ -137,6 +221,7 @@ export const RepoProvisionPanel: React.FC<{
                   onChange={(e) => setUrl(e.target.value)}
                   className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
                 />
+                <p className="text-[11px] text-slate-500">Format: https://github.com/owner/repo atau git@github.com:owner/repo</p>
                 <input
                   aria-label="Nama folder baru"
                   placeholder="Nama folder baru (misalnya: backend-export)"

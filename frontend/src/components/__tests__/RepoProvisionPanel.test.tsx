@@ -52,4 +52,25 @@ describe('RepoProvisionPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clone' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Hanya URL GitHub yang diterima');
   });
+
+  it('creates a missing workspace inline, picking its root folder, and selects it for the repo', async () => {
+    const list = vi.spyOn(api, 'apiGet').mockResolvedValue(WS);
+    const post = vi.spyOn(api, 'apiPost').mockImplementation(async (path: string, body?: any) => {
+      if (path === '/repositories/pick-folder') return { path: 'D:\projects' } as any;
+      if (path === '/workspaces') return { id: 'w9', name: body.name } as any;
+      throw new Error('unexpected ' + path);
+    });
+    render(<RepoProvisionPanel onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah repo' }));
+
+    fireEvent.change(await screen.findByLabelText('Workspace tujuan'), { target: { value: '__new__' } });
+    fireEvent.change(screen.getByLabelText('Nama workspace baru'), { target: { value: 'Export Team' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Pilih folder root…' }));
+    await waitFor(() => expect(screen.getByText('D:\projects')).toBeInTheDocument());
+    list.mockResolvedValue([...WS, { id: 'w9', name: 'Export Team' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Buat workspace' }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/workspaces', expect.objectContaining({ name: 'Export Team', slug: 'export-team', root_paths: ['D:\projects'] })));
+    await waitFor(() => expect(screen.getByLabelText('Workspace tujuan')).toHaveValue('w9'));
+  });
 });
