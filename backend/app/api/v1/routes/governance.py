@@ -63,6 +63,8 @@ from app.api.v1.permissions import (
     get_promote_operator,
     get_transition_operator,
 )
+from app.db.models import DriftTaskClaim, Workspace
+from app.domains.governance.drift_tasks import build_task_list
 
 router = APIRouter()
 
@@ -209,6 +211,71 @@ def get_baseline_review_plan_endpoint(
         return build_review_plan(audit_workspace_unified_drift(db, workspace_id))
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+def _claims_for(db: Session, workspace_id: str) -> list[dict[str, Any]]:
+    rows = db.query(DriftTaskClaim).filter(DriftTaskClaim.workspace_id == workspace_id).all()
+    return [
+        {"scope_key": r.scope_key, "claimed_by": r.claimed_by, "claimed_at": r.claimed_at.isoformat()}
+        for r in rows
+    ]
+
+
+@router.get("/workspaces/{workspace_id}/harness/drift-tasks")
+def get_drift_tasks_endpoint(workspace_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Read-only: drift scopes as work items, with who claimed what and a ready-to-paste agent prompt."""
+    try:
+        plan = build_review_plan(audit_workspace_unified_drift(db, workspace_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    ws = db.get(Workspace, workspace_id)
+    return build_task_list(plan, _claims_for(db, workspace_id), ws.name if ws else workspace_id)
+
+
+@router.post("/workspaces/{workspace_id}/harness/drift-tasks/{scope_key}/claim")
+def claim_drift_task_endpoint(
+    workspace_id: str,
+    scope_key: str,
+    actor: str = Depends(get_candidate_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Mark a drift scope as being worked on by the operator. Re-claiming your own scope is a no-op."""
+    domain, sep, code = scope_key.partition(":")
+    if not sep or not domain or not code or len(scope_key) > 160:
+        raise HTTPException(status_code=422, detail="scope_key must look like DOMAIN:CLASSIFICATION_CODE")
+    if db.get(Workspace, workspace_id) is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    existing = (
+        db.query(DriftTaskClaim)
+        .filter(DriftTaskClaim.workspace_id == workspace_id, DriftTaskClaim.scope_key == scope_key)
+        .one_or_none()
+    )
+    if existing is not None:
+        if existing.claimed_by != actor:
+            raise HTTPException(status_code=409, detail=f"Already claimed by {existing.claimed_by}")
+        return {"scope_key": scope_key, "claimed_by": actor, "claimed_at": existing.claimed_at.isoformat()}
+    claim = DriftTaskClaim(workspace_id=workspace_id, scope_key=scope_key, claimed_by=actor)
+    db.add(claim)
+    db.commit()
+    db.refresh(claim)
+    return {"scope_key": scope_key, "claimed_by": actor, "claimed_at": claim.claimed_at.isoformat()}
+
+
+@router.delete("/workspaces/{workspace_id}/harness/drift-tasks/{scope_key}/claim")
+def release_drift_task_endpoint(
+    workspace_id: str,
+    scope_key: str,
+    _actor: str = Depends(get_candidate_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Release a claim (give the task back to the open list, or clear a resolved one)."""
+    deleted = (
+        db.query(DriftTaskClaim)
+        .filter(DriftTaskClaim.workspace_id == workspace_id, DriftTaskClaim.scope_key == scope_key)
+        .delete()
+    )
+    db.commit()
+    return {"released": bool(deleted)}
 
 
 @router.post("/workspaces/{workspace_id}/harness/baseline/candidate-with-review")

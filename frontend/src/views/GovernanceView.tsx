@@ -6,19 +6,22 @@ import {
   type ActiveBaseline,
   type BaselineHistory,
   type HarnessMapping,
+  type DriftTaskList,
   type UnifiedDrift,
 } from '../lib/governance';
 import { BaselineLifecyclePanel } from '../components/governance/BaselineLifecyclePanel';
 import { DriftFindingsPanel } from '../components/governance/DriftFindingsPanel';
+import { DriftTaskPanel } from '../components/governance/DriftTaskPanel';
 import { HarnessMappingPanel } from '../components/governance/HarnessMappingPanel';
 import type { ShowToast, WorkspaceItem } from '../shell/types';
 
-type Tab = 'BASELINE' | 'MAPPING' | 'DRIFT';
+type Tab = 'BASELINE' | 'MAPPING' | 'DRIFT' | 'TASKS';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'BASELINE', label: 'Baseline Lifecycle' },
   { id: 'MAPPING', label: 'Harness Mapping' },
   { id: 'DRIFT', label: 'Drift Findings' },
+  { id: 'TASKS', label: 'Drift Tasks' },
 ];
 
 /** Loads one resource on demand; `reload` re-fetches, a workspace change resets it. */
@@ -79,7 +82,9 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
   const baseline = useLoader(workspaceId, tab === 'BASELINE', fetchBaseline);
   const mapping = useLoader<HarnessMapping>(workspaceId, tab === 'MAPPING', governanceApi.mapping);
   const drift = useLoader<UnifiedDrift>(workspaceId, tab === 'DRIFT', governanceApi.unifiedDrift);
-  const current = tab === 'BASELINE' ? baseline : tab === 'MAPPING' ? mapping : drift;
+  const tasks = useLoader<DriftTaskList>(workspaceId, tab === 'TASKS', governanceApi.driftTasks);
+  const current =
+    tab === 'BASELINE' ? baseline : tab === 'MAPPING' ? mapping : tab === 'DRIFT' ? drift : tasks;
 
   if (!workspaceId) {
     return (
@@ -164,6 +169,15 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
       )}
       {tab === 'MAPPING' && mapping.data && <HarnessMappingPanel workspaceId={workspaceId} mapping={mapping.data} />}
       {tab === 'DRIFT' && drift.data && <DriftFindingsPanel drift={drift.data} />}
+      {tab === 'TASKS' && tasks.data && (
+        <DriftTaskPanel
+          workspaceId={workspaceId}
+          tasks={tasks.data}
+          canMutate={hasOperatorToken}
+          onRequestAuth={onRequestAuth}
+          onChanged={tasks.reload}
+        />
+      )}
     </div>
   );
 };

@@ -5,7 +5,7 @@ Aligned with Technical_Spec_v0.1.md and ADR-008 through ADR-056.
 import uuid
 from datetime import datetime, timezone
 from typing import Any
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db.session import Base
 
@@ -151,6 +151,22 @@ class Alert(Base):
     first_triggered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     last_triggered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DriftTaskClaim(Base):
+    """A workspace operator's claim on one drift scope ("I am fixing this").
+
+    Status is not stored: it is derived from the live drift plan on every read, so a
+    claim whose scope has disappeared from the audit shows as resolved.
+    """
+    __tablename__ = "drift_task_claims"
+    __table_args__ = (UniqueConstraint("workspace_id", "scope_key", name="uq_drift_task_claim_scope"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    workspace_id: Mapped[str] = mapped_column(String(36), index=True)
+    scope_key: Mapped[str] = mapped_column(String(160))
+    claimed_by: Mapped[str] = mapped_column(String(80))
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class AuditLog(Base):
