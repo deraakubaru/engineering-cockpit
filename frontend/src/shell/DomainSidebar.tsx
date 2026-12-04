@@ -100,9 +100,9 @@ export const DomainSidebar: React.FC<DomainSidebarProps> = ({
           <NavItem
             label="Repositories"
             icon={<FolderGit2 className="w-4 h-4" />}
-            active={is('REGISTRY') && activeCategory === 'REPOSITORY'}
+            active={is('REPOS')}
             badge={c.total_repositories ?? 0}
-            onClick={() => onOpenRegistry('REPOSITORY')}
+            onClick={() => onNavigate('REPOS')}
           />
           <NavItem
             label="Projects & Workspaces"

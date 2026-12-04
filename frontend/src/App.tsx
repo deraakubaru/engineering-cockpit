@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { RepoControlView } from './views/RepoControlView';
 import { apiGet, apiPost } from './lib/api';
 import { OperatorAuthModal } from './components/OperatorAuthModal';
 import { RuntimeControlCenter } from './components/RuntimeControlCenter';
@@ -532,6 +533,14 @@ export default function App() {
               onSelectResource={handleOpenDetail}
               showToast={showToast}
               initialTab="SESSIONS"
+            />
+          )}
+
+          {activeDomain === 'REPOS' && (
+            <RepoControlView
+              repos={resources.filter((r) => r.resource_type === 'REPOSITORY')}
+              hasOperatorToken={auth.hasOperatorToken}
+              onRequestAuth={auth.openAuthModal}
             />
           )}
 

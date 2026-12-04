@@ -1,13 +1,17 @@
 """Resource quick-inspect, full detail and Git diff."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.adapters.git_adapter import inspect_git_diff, inspect_git_repository
+from app.adapters.git_branch import BranchSwitchError, list_branches, switch_branch
+from app.api.v1.permissions import get_current_actor
 from app.db.models import (
     Alert,
+    AuditLog,
     HistoricalEvent,
     Resource,
     ResourceConfig,
@@ -541,6 +545,74 @@ def get_resource_full_detail(resource_id: str, db: Session = Depends(get_db)) ->
             for ev in events
         ],
     }
+
+
+def _repo_or_404(db: Session, resource_id: str) -> Path:
+    res = db.query(Resource).filter(Resource.id == resource_id).first()
+    if not res or res.resource_type != "REPOSITORY" or not res.physical_path:
+        raise HTTPException(status_code=404, detail="Repository resource not found")
+    return Path(res.physical_path)
+
+
+@router.get("/resources/{resource_id}/services")
+def get_repository_services(resource_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Services this repository produces (explicit PRODUCES relationship), for start/stop from the repo view."""
+    repo = db.query(Resource).filter(Resource.id == resource_id).first()
+    if not repo or repo.resource_type != "REPOSITORY":
+        raise HTTPException(status_code=404, detail="Repository resource not found")
+    rels = (
+        db.query(ResourceRelationship)
+        .filter(ResourceRelationship.source_resource_id == repo.id, ResourceRelationship.relationship_type == "PRODUCES")
+        .all()
+    )
+    ids = [r.target_resource_id for r in rels]
+    services = db.query(Resource).filter(Resource.id.in_(ids), Resource.resource_type == "SERVICE").all() if ids else []
+    return {"services": [{"id": s.id, "canonical_name": s.canonical_name, "registry_status": s.registry_status} for s in services]}
+
+
+@router.get("/resources/{resource_id}/git/branches")
+def get_repository_branches(resource_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Read-only: local branches, current branch, and whether the working tree is clean."""
+    try:
+        return list_branches(_repo_or_404(db, resource_id))
+    except BranchSwitchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.post("/resources/{resource_id}/git/checkout")
+def post_repository_checkout(
+    resource_id: str,
+    payload: dict[str, Any],
+    actor: str = Depends(get_current_actor),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Operator-initiated branch switch. Refused when the working tree has uncommitted changes.
+    Every attempt, successful or not, is written to the audit log.
+    """
+    repo = _repo_or_404(db, resource_id)
+    branch = str(payload.get("branch") or "").strip()
+    started = datetime.now(UTC)
+    try:
+        result = switch_branch(repo, branch)
+        status, summary, http_error = "SUCCEEDED", f"Switched {repo.name} to {branch}", None
+    except BranchSwitchError as exc:
+        result, status, summary, http_error = None, "FAILED", str(exc), exc
+    db.add(AuditLog(
+        resource_id=resource_id,
+        actor=actor[:80],
+        action_name="repository.checkout",
+        risk_level="CONFIRMED",
+        execution_status=status,
+        sanitized_params={"branch": branch, "repo": repo.name},
+        outcome_summary=summary[:2000],
+        duration_ms=int((datetime.now(UTC) - started).total_seconds() * 1000),
+        executed_at=started,
+    ))
+    db.commit()
+    if http_error is not None:
+        raise HTTPException(status_code=422, detail=str(http_error))
+    return result
 
 
 @router.get("/resources/{resource_id}/git-diff")
