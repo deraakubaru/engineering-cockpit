@@ -212,3 +212,18 @@ def build_work_task_solution_prompt(task_id: str, req: SolutionPromptRequest, db
         planned=[(p["name"], p.get("purpose", "")) for p in (task.planned_repos or [])],
     )
     return {"prompt": prompt, "repos": [r.name for r in repos], "planned": [p["name"] for p in (task.planned_repos or [])]}
+
+
+@router.post("/work-tasks/{task_id}/accept-solution")
+def accept_work_task_solution(task_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Action: the operator accepts the initial solution from the agent. This is the only way the task leaves RECEIVED."""
+    task = _get(db, task_id)
+    if task.stage != "RECEIVED":
+        raise HTTPException(status_code=422, detail=f"Solution can only be accepted from RECEIVED (task is in {task.stage})")
+    try:
+        apply_stage_change(task, "INITIAL_SOLUTION")
+    except TaskStageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    db.commit()
+    db.refresh(task)
+    return serialize_task(task)

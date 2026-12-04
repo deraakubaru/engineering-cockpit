@@ -50,6 +50,7 @@ export const workTaskApi = {
   create: (body: { title: string; reference?: string; description?: string } & Partial<TaskLinks>) => apiPost<WorkTask>('/work-tasks', body),
   update: (id: string, body: { title?: string; reference?: string; description?: string } & Partial<TaskLinks>) =>
     apiPatch<WorkTask>(`/work-tasks/${encodeURIComponent(id)}`, body),
+  acceptSolution: (id: string) => apiPost<WorkTask>(`/work-tasks/${encodeURIComponent(id)}/accept-solution`, {}),
   changeStage: (id: string, stage: string) => apiPost<WorkTask>(`/work-tasks/${encodeURIComponent(id)}/stage`, { stage }),
   solutionPrompt: (id: string, body: SolutionPromptInput) =>
     apiPost<{ prompt: string; repos: string[] }>(`/work-tasks/${encodeURIComponent(id)}/solution-prompt`, body),

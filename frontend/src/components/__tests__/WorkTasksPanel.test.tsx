@@ -23,16 +23,7 @@ describe('WorkTasksPanel', () => {
     expect(within(card).getByText(/TKT-42/)).toBeInTheDocument();
     expect(within(card).getByText('Stage 2 of 8: Initial solution')).toBeInTheDocument();
     expect(within(card).getByText(/Prepare a branch in the related repos/)).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'Next: Branch ready' })).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'Back' })).toBeInTheDocument();
-  });
-
-  it('moves exactly one stage forward when asked', async () => {
-    const change = vi.spyOn(workTaskApi, 'changeStage').mockResolvedValue(task({}));
-    render(<WorkTasksPanel />);
-    const card = await screen.findByTestId('task-t1');
-    fireEvent.click(within(card).getByRole('button', { name: 'Next: Branch ready' }));
-    await waitFor(() => expect(change).toHaveBeenCalledWith('t1', 'BRANCH_READY'));
+    expect(within(card).queryByRole('button', { name: /Next:|Back/ })).toBeNull(); // stages move through actions, not buttons
   });
 
   it('creates a task from the form with title, reference and description', async () => {

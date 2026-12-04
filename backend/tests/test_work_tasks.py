@@ -85,3 +85,11 @@ def test_api_create_edit_advance_and_hide_when_submitted(client: TestClient) -> 
 
 def test_api_requires_a_title(client: TestClient) -> None:
     assert client.post("/api/v1/work-tasks", json={"title": ""}).status_code == 422
+
+
+def test_accepting_the_solution_is_the_action_that_leaves_received(client: TestClient) -> None:
+    task = client.post("/api/v1/work-tasks", json={"title": "Solve me"}).json()
+    accepted = client.post(f"/api/v1/work-tasks/{task['id']}/accept-solution").json()
+    assert accepted["stage"] == "INITIAL_SOLUTION"
+    again = client.post(f"/api/v1/work-tasks/{task['id']}/accept-solution")
+    assert again.status_code == 422

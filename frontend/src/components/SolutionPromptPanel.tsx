@@ -10,7 +10,28 @@ interface EvidenceDraft {
 }
 
 /** Build the prompt for an initial solution from the chosen repos, module, feature, constraints and evidence. */
-export const SolutionPromptPanel: React.FC<{ taskId: string; initialRepos?: string[] }> = ({ taskId, initialRepos = [] }) => {
+export const SolutionPromptPanel: React.FC<{
+  taskId: string;
+  initialRepos?: string[];
+  stage?: string;
+  onAccepted?: () => void | Promise<void>;
+}> = ({ taskId, initialRepos = [], stage, onAccepted }) => {
+  const [accepting, setAccepting] = useState(false);
+  const [acceptError, setAcceptError] = useState<string | null>(null);
+
+  const accept = async () => {
+    setAccepting(true);
+    setAcceptError(null);
+    try {
+      await workTaskApi.acceptSolution(taskId);
+      await onAccepted?.();
+    } catch (err) {
+      setAcceptError(describeApiError(err));
+    } finally {
+      setAccepting(false);
+    }
+  };
+
   const [repos, setRepos] = useState<ResourceItem[]>([]);
   const [picked, setPicked] = useState<string[]>(initialRepos);
   const [module, setModule] = useState('');
@@ -51,6 +72,26 @@ export const SolutionPromptPanel: React.FC<{ taskId: string; initialRepos?: stri
 
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-4" data-testid="solution-prompt">
+      {stage === 'RECEIVED' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-emerald-500/30 bg-emerald-950/20 p-3">
+          <div className="text-[11px] text-emerald-200">
+            Got a solution from the agent that works? Accepting it moves this task to Initial solution.
+          </div>
+          <button
+            onClick={() => void accept()}
+            disabled={accepting}
+            className="px-3 py-1.5 rounded-md text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white disabled:opacity-40"
+          >
+            {accepting ? 'Accepting…' : 'Accept solution'}
+          </button>
+          {acceptError && (
+            <div className="w-full text-[11px] text-rose-300" role="alert">
+              {acceptError}
+            </div>
+          )}
+        </div>
+      )}
+
       <div>
         <h2 className="text-sm font-semibold text-slate-200">Build solution prompt</h2>
         <p className="text-[11px] text-slate-500 mt-1">

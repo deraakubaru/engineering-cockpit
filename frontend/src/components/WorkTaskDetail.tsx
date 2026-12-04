@@ -8,7 +8,6 @@ import { SolutionPromptPanel } from './SolutionPromptPanel';
 /** One task on its own page: details, stage, and history. Sections for solution, branches and tests come next. */
 export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = ({ taskId, onBack }) => {
   const [task, setTask] = useState<WorkTask | null>(null);
-  const [stages, setStages] = useState<string[]>([]);
   const [draft, setDraft] = useState({ title: '', reference: '', description: '' });
   const [links, setLinks] = useState<TaskLinks>({ workspace_id: null, repo_names: [], planned_repos: [] });
   const [error, setError] = useState<string | null>(null);
@@ -23,8 +22,6 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
       setDraft({ title: t.title, reference: t.reference ?? '', description: t.description });
       setLinks({ workspace_id: t.workspace_id, repo_names: t.repo_names, planned_repos: t.planned_repos });
       setError(null);
-      const list = await workTaskApi.list(true);
-      setStages(list.stages);
     } catch (err) {
       setError(describeApiError(err));
     }
@@ -43,17 +40,6 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
       setTask(t);
       setSaved(true);
       setEditing(false);
-    } catch (err) {
-      setError(describeApiError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const move = async (target: string) => {
-    setBusy(true);
-    try {
-      setTask(await workTaskApi.changeStage(taskId, target));
     } catch (err) {
       setError(describeApiError(err));
     } finally {
@@ -97,26 +83,6 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
           <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-3">
             <h2 className="text-sm font-semibold text-slate-200">Next step</h2>
             <p className="text-xs text-slate-400">{task.next_step}</p>
-            <div className="flex flex-wrap gap-2">
-              {stages[task.stage_index - 1] && (
-                <button
-                  onClick={() => void move(stages[task.stage_index - 1])}
-                  disabled={busy}
-                  className="px-3 py-1.5 rounded-md text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40"
-                >
-                  Back to {stageLabel(stages[task.stage_index - 1])}
-                </button>
-              )}
-              {stages[task.stage_index + 1] && (
-                <button
-                  onClick={() => void move(stages[task.stage_index + 1])}
-                  disabled={busy}
-                  className="px-3 py-1.5 rounded-md text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white disabled:opacity-40"
-                >
-                  Next: {stageLabel(stages[task.stage_index + 1])}
-                </button>
-              )}
-            </div>
           </section>
 
 
@@ -174,7 +140,12 @@ export const WorkTaskDetail: React.FC<{ taskId: string; onBack: () => void }> = 
             </div>
           )}
 
-          <SolutionPromptPanel taskId={taskId} initialRepos={task.repo_names} />
+          <SolutionPromptPanel
+            taskId={taskId}
+            initialRepos={task.repo_names}
+            stage={task.stage}
+            onAccepted={load}
+          />
 
           {['Branches and repos', 'Test cases', 'Report'].map((name) => (
             <section key={name} className="rounded-xl border border-dashed border-slate-700 p-5">

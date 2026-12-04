@@ -3,12 +3,10 @@ import { describeApiError } from '../lib/api';
 import { stageLabel, workTaskApi, type TaskLinks, type WorkTask } from '../lib/workTasks';
 import { TaskLinksFields } from './TaskLinksFields';
 
-/** Active work tasks, with the next step for each and buttons to move one stage. */
+/** Active work tasks with their stage and next step. Stages move through actions, not buttons. */
 export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = ({ onOpen }) => {
   const [tasks, setTasks] = useState<WorkTask[] | null>(null);
-  const [stages, setStages] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const emptyLinks: TaskLinks = { workspace_id: null, repo_names: [], planned_repos: [] };
   const [draft, setDraft] = useState({ title: '', reference: '', description: '' });
@@ -18,7 +16,6 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
     try {
       const res = await workTaskApi.list();
       setTasks(res.tasks);
-      setStages(res.stages);
       setError(null);
     } catch (err) {
       setError(describeApiError(err));
@@ -28,19 +25,6 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
   useEffect(() => {
     void load();
   }, []);
-
-  const move = async (task: WorkTask, target: string) => {
-    setBusyId(task.id);
-    setError(null);
-    try {
-      await workTaskApi.changeStage(task.id, target);
-      await load();
-    } catch (err) {
-      setError(describeApiError(err));
-    } finally {
-      setBusyId(null);
-    }
-  };
 
   const create = async () => {
     if (!draft.title.trim()) return;
@@ -116,8 +100,6 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
 
       <ul className="space-y-2">
         {(tasks ?? []).map((t) => {
-          const prev = stages[t.stage_index - 1];
-          const next = stages[t.stage_index + 1];
           return (
             <li key={t.id} className="rounded-lg border border-slate-800 bg-slate-950/40 p-3 space-y-2" data-testid={`task-${t.id}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -137,24 +119,6 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
                       className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200"
                     >
                       Open
-                    </button>
-                  )}
-                  {prev && (
-                    <button
-                      onClick={() => void move(t, prev)}
-                      disabled={busyId === t.id}
-                      className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40"
-                    >
-                      Back
-                    </button>
-                  )}
-                  {next && (
-                    <button
-                      onClick={() => void move(t, next)}
-                      disabled={busyId === t.id}
-                      className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-700 hover:bg-emerald-600 text-white disabled:opacity-40"
-                    >
-                      Next: {stageLabel(next)}
                     </button>
                   )}
                 </div>

@@ -35,4 +35,20 @@ describe('SolutionPromptPanel', () => {
     fireEvent.change(box, { target: { value: '# Tugas\nisi yang sudah diedit' } });
     expect(box).toHaveValue('# Tugas\nisi yang sudah diedit');
   });
+
+  it('accepts the solution from the agent, which moves the task out of Received', async () => {
+    vi.spyOn(api, 'apiGet').mockResolvedValue([]);
+    const accept = vi.spyOn(workTaskApi, 'acceptSolution').mockResolvedValue({} as any);
+    const onAccepted = vi.fn();
+    render(<SolutionPromptPanel taskId="t1" stage="RECEIVED" onAccepted={onAccepted} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Accept solution' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledWith('t1'));
+    await waitFor(() => expect(onAccepted).toHaveBeenCalled());
+  });
+
+  it('hides the accept action once the task is past Received', async () => {
+    vi.spyOn(api, 'apiGet').mockResolvedValue([]);
+    render(<SolutionPromptPanel taskId="t1" stage="INITIAL_SOLUTION" />);
+    expect(screen.queryByRole('button', { name: 'Accept solution' })).toBeNull();
+  });
 });
