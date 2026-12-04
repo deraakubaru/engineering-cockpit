@@ -87,7 +87,7 @@ def test_register_refuses_folders_that_are_not_git_repos(client: TestClient, ws_
     (root / "plain").mkdir()
     resp = client.post(f"/api/v1/workspaces/{ws_id}/repositories/register", json={"path": str(root / "plain")})
     assert resp.status_code == 422
-    assert "bukan repo git" in resp.json()["detail"]
+    assert "not a git repo" in resp.json()["detail"]
 
 
 def test_clone_route_refuses_non_github_and_audits_the_attempt(client: TestClient, db_session: Session, ws_root) -> None:
@@ -104,7 +104,7 @@ def test_register_refuses_a_folder_outside_the_workspace_root(client: TestClient
     _init_repo(outside)
     resp = client.post(f"/api/v1/workspaces/{ws_id}/repositories/register", json={"path": str(outside)})
     assert resp.status_code == 422
-    assert "root workspace" in resp.json()["detail"]
+    assert "workspace root" in resp.json()["detail"]
 
 
 def test_register_refuses_a_path_that_does_not_exist(client: TestClient, ws_root) -> None:

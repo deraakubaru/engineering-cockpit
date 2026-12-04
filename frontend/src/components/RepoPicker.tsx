@@ -37,7 +37,7 @@ export const RepoPicker: React.FC<{
             className="inline-flex items-center gap-1 rounded-full bg-blue-500/15 border border-blue-500/30 px-2 py-0.5 text-[11px] text-blue-200"
           >
             {name}
-            <button onClick={() => remove(name)} aria-label={`Hapus ${name}`} className="hover:text-white">
+            <button onClick={() => remove(name)} aria-label={`Remove ${name}`} className="hover:text-white">
               <X className="w-3 h-3" />
             </button>
           </span>
@@ -45,8 +45,8 @@ export const RepoPicker: React.FC<{
         <div className="flex items-center gap-1.5 flex-1 min-w-[10rem]">
           <Search className="w-3.5 h-3.5 text-slate-500" />
           <input
-            aria-label="Cari repo"
-            placeholder={selected.length ? 'Tambah repo lain…' : 'Cari repo (nama)…'}
+            aria-label="Search repos"
+            placeholder={selected.length ? 'Add another repo…' : 'Search repos by name…'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -69,7 +69,7 @@ export const RepoPicker: React.FC<{
               + {r.canonical_name}
             </button>
           ))}
-          {matches.length === 0 && <span className="text-[11px] text-slate-500">Tidak ada repo yang cocok.</span>}
+          {matches.length === 0 && <span className="text-[11px] text-slate-500">No repos match.</span>}
         </div>
       )}
     </div>

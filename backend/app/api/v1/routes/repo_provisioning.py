@@ -52,7 +52,7 @@ def _audit(db: Session, workspace_id: str, action: str, status: str, summary: st
 def _workspace(db: Session, workspace_id: str) -> Workspace:
     ws = db.get(Workspace, workspace_id)
     if ws is None:
-        raise HTTPException(status_code=404, detail="Workspace tidak ditemukan")
+        raise HTTPException(status_code=404, detail="Workspace not found")
     return ws
 
 
@@ -89,9 +89,9 @@ def register_repository(workspace_id: str, req: RegisterRequest, db: Session = D
         root = workspace_root(ws)
         folder = Path(req.path).resolve()
         if folder.parent != root:
-            raise ProvisioningError("Folder harus berada langsung di dalam root workspace")
+            raise ProvisioningError("The folder must sit directly inside the workspace root")
         if not folder.is_dir():
-            raise ProvisioningError("Folder tidak ditemukan")
+            raise ProvisioningError("Folder not found")
         res = register_folder(db, ws, folder)
     except ProvisioningError as exc:
         _audit(db, workspace_id, "repository.register", "FAILED", str(exc), params, started)

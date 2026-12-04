@@ -15,9 +15,9 @@ describe('RepoProvisionPanel', () => {
     const onChanged = vi.fn();
     render(<RepoProvisionPanel onChanged={onChanged} onCreateWorkspace={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Tambah repo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add repo' }));
     fireEvent.change(await screen.findByLabelText('URL GitHub'), { target: { value: 'https://github.com/owner/backend-export' } });
-    fireEvent.change(screen.getByLabelText('Nama folder baru'), { target: { value: 'backend-export' } });
+    fireEvent.change(screen.getByLabelText('New folder name'), { target: { value: 'backend-export' } });
     fireEvent.click(screen.getByRole('button', { name: 'Clone' }));
 
     await waitFor(() => expect(clone).toHaveBeenCalledWith('w1', { url: 'https://github.com/owner/backend-export', name: 'backend-export' }));
@@ -30,14 +30,14 @@ describe('RepoProvisionPanel', () => {
     const register = vi.spyOn(repoProvisionApi, 'register').mockResolvedValue({ id: 'r2', canonical_name: 'legacy', physical_path: 'C:\laragon\www\legacy' });
     render(<RepoProvisionPanel onChanged={vi.fn()} onCreateWorkspace={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Tambah repo' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Daftarkan folder yang sudah ada' }));
-    expect(screen.queryByLabelText('Nama folder baru')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Daftarkan' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add repo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Register existing folder' }));
+    expect(screen.queryByLabelText('New folder name')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Register' })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('button', { name: /Pilih folder dari komputer/ }));
-    await waitFor(() => expect(screen.getByText(/Dipilih: C:\laragon\www\legacy/)).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Daftarkan' }));
+    fireEvent.click(screen.getByRole('button', { name: /Pick folder from this computer/ }));
+    await waitFor(() => expect(screen.getByText(/Picked: C:\laragon\www\legacy/)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
 
     await waitFor(() => expect(register).toHaveBeenCalledWith('w1', { path: 'C:\laragon\www\legacy' }));
   });
@@ -46,9 +46,9 @@ describe('RepoProvisionPanel', () => {
     vi.spyOn(api, 'apiGet').mockResolvedValue(WS);
     vi.spyOn(repoProvisionApi, 'clone').mockRejectedValue(new api.ApiError('POST', '/x', 422, { message: 'Hanya URL GitHub yang diterima' }));
     render(<RepoProvisionPanel onChanged={vi.fn()} onCreateWorkspace={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Tambah repo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add repo' }));
     fireEvent.change(await screen.findByLabelText('URL GitHub'), { target: { value: 'https://evil.com/a/b' } });
-    fireEvent.change(screen.getByLabelText('Nama folder baru'), { target: { value: 'x' } });
+    fireEvent.change(screen.getByLabelText('New folder name'), { target: { value: 'x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Clone' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Hanya URL GitHub yang diterima');
   });
@@ -57,11 +57,11 @@ describe('RepoProvisionPanel', () => {
     vi.spyOn(api, 'apiGet').mockResolvedValue(WS);
     const onCreateWorkspace = vi.fn();
     render(<RepoProvisionPanel onChanged={vi.fn()} onCreateWorkspace={onCreateWorkspace} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Tambah repo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add repo' }));
 
-    fireEvent.change(await screen.findByLabelText('Workspace tujuan'), { target: { value: '__new__' } });
+    fireEvent.change(await screen.findByLabelText('Target workspace'), { target: { value: '__new__' } });
 
     expect(onCreateWorkspace).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog', { name: 'Tambah repo' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Add repo' })).toBeNull();
   });
 });

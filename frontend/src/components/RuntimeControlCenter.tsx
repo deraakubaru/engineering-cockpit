@@ -406,8 +406,8 @@ export const RuntimeControlCenter: React.FC<RuntimeControlCenterProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <input
               type="search"
-              aria-label="Cari service atau daemon"
-              placeholder="Cari nama, port, PID, status…"
+              aria-label="Search services or daemons"
+              placeholder="Search name, port, PID, status…"
               value={ledgerQuery}
               onChange={(e) => setLedgerQuery(e.target.value)}
               className="bg-slate-950 border border-slate-700 rounded-md px-2.5 py-1 text-xs text-slate-200 w-64 max-w-full"

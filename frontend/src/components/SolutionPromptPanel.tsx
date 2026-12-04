@@ -52,28 +52,28 @@ export const SolutionPromptPanel: React.FC<{ taskId: string; initialRepos?: stri
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-4" data-testid="solution-prompt">
       <div>
-        <h2 className="text-sm font-semibold text-slate-200">Susun prompt solusi</h2>
+        <h2 className="text-sm font-semibold text-slate-200">Build solution prompt</h2>
         <p className="text-[11px] text-slate-500 mt-1">
-          Prompt disusun dari data yang sudah ada di Cockpit. Kamu bisa mengedit hasilnya sebelum disalin.
+          The prompt is built from data already in Cockpit. You can edit the result before copying.
         </p>
       </div>
 
       <div className="space-y-2">
-        <div className="text-[11px] font-semibold text-slate-300">Repo terkait</div>
+        <div className="text-[11px] font-semibold text-slate-300">Related repos</div>
         <RepoPicker repos={repos} selected={picked} onChange={setPicked} />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <input
-          aria-label="Modul"
-          placeholder="Modul (misalnya: Export)"
+          aria-label="Module"
+          placeholder="Module (for example: Export)"
           value={module}
           onChange={(e) => setModule(e.target.value)}
           className="bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
         />
         <input
-          aria-label="Fitur"
-          placeholder="Fitur (misalnya: Export CSV)"
+          aria-label="Feature"
+          placeholder="Feature (for example: CSV export)"
           value={feature}
           onChange={(e) => setFeature(e.target.value)}
           className="bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
@@ -81,8 +81,8 @@ export const SolutionPromptPanel: React.FC<{ taskId: string; initialRepos?: stri
       </div>
 
       <textarea
-        aria-label="Kendala"
-        placeholder="Kendala: apa yang tidak boleh diubah, batasan, hal yang sudah dicoba"
+        aria-label="Constraints"
+        placeholder="Constraints: what must not change, limits, what was already tried"
         rows={3}
         value={constraints}
         onChange={(e) => setConstraints(e.target.value)}
@@ -91,20 +91,20 @@ export const SolutionPromptPanel: React.FC<{ taskId: string; initialRepos?: stri
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <div className="text-[11px] font-semibold text-slate-300">Bukti</div>
+          <div className="text-[11px] font-semibold text-slate-300">Evidence</div>
           <button
             onClick={() => setEvidence((cur) => [...cur, { label: '', text: '' }])}
             className="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
           >
-            Tambah bukti
+            Add evidence
           </button>
         </div>
         {evidence.map((ev, i) => (
           <div key={i} className="rounded-md border border-slate-800 p-2 space-y-1.5">
             <div className="flex gap-2">
               <input
-                aria-label={`Judul bukti ${i + 1}`}
-                placeholder="Judul (misalnya: Request dan response API export)"
+                aria-label={`Evidence title ${i + 1}`}
+                placeholder="Title (for example: API request and response for export)"
                 value={ev.label}
                 onChange={(e) => setEvidence((cur) => cur.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
                 className="flex-1 bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1 text-xs text-slate-200"
@@ -113,12 +113,12 @@ export const SolutionPromptPanel: React.FC<{ taskId: string; initialRepos?: stri
                 onClick={() => setEvidence((cur) => cur.filter((_, j) => j !== i))}
                 className="text-[11px] text-slate-400 hover:text-rose-300"
               >
-                Hapus
+                Remove
               </button>
             </div>
             <textarea
-              aria-label={`Isi bukti ${i + 1}`}
-              placeholder="Tempel request dan response di sini"
+              aria-label={`Evidence body ${i + 1}`}
+              placeholder="Paste the request and response here"
               rows={4}
               value={ev.text}
               onChange={(e) => setEvidence((cur) => cur.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
@@ -134,7 +134,7 @@ export const SolutionPromptPanel: React.FC<{ taskId: string; initialRepos?: stri
           disabled={busy}
           className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40"
         >
-          {busy ? 'Menyusun…' : 'Susun prompt'}
+          {busy ? 'Building…' : 'Build prompt'}
         </button>
         {error && (
           <span className="text-[11px] text-rose-300" role="alert">
@@ -146,13 +146,13 @@ export const SolutionPromptPanel: React.FC<{ taskId: string; initialRepos?: stri
       {prompt !== null && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <div className="text-[11px] font-semibold text-slate-300">Prompt (bisa diedit)</div>
+            <div className="text-[11px] font-semibold text-slate-300">Prompt (editable)</div>
             <button onClick={() => void copy()} className="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">
-              {copied ? 'Tersalin' : 'Salin'}
+              {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
           <textarea
-            aria-label="Prompt solusi"
+            aria-label="Solution prompt"
             rows={20}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}

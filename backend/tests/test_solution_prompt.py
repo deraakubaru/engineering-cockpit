@@ -18,38 +18,38 @@ def _prompt(**over) -> str:
 def test_redacts_authorization_cookies_and_inline_secrets() -> None:
     out = redact("Authorization: Bearer abc.def.ghi\nCookie: sid=123\npassword=hunter2\napi_key: XYZ")
     assert "abc.def.ghi" not in out and "sid=123" not in out and "hunter2" not in out and "XYZ" not in out
-    assert out.count("[DISENSOR]") == 4
+    assert out.count("[REDACTED]") == 4
 
 
 def test_prompt_has_the_fixed_sections_and_answer_rules() -> None:
     text = _prompt()
-    for heading in ("# Tugas", "# Lokasi", "# Kendala", "# Bukti", "# Aturan repo", "# Aturan menjawab", "## Fakta yang diverifikasi",
-                    "## Asumsi dan yang belum diketahui", "## Solusi awal"):
+    for heading in ("# Task", "# Locations", "# Constraints", "# Evidence", "# Repo rules", "# Answer rules", "## Verified facts",
+                    "## Assumptions and unknowns", "## Initial solution"):
         assert heading in text
-    assert "Jangan mengubah file" in text
+    assert "Do not modify any file" in text
 
 
 def test_evidence_is_numbered_redacted_and_trimmed() -> None:
     big = "x" * 9000
     text = _prompt(evidence=[Evidence("Response API", "token=secret123\n" + big)])
-    assert "### Bukti 1: Response API" in text
+    assert "### Evidence 1: Response API" in text
     assert "secret123" not in text
-    assert "[dipotong:" in text
+    assert "[truncated:" in text
 
 
 def test_repo_context_includes_dependencies_and_rules() -> None:
     text = _prompt(repos=[RepoContext(name="web-daily", path="C:/x/web", branch="dev",
-                                      dependencies=["local-sandbox-gateway"], rules_excerpt="Gunakan Tailwind.")])
+                                      dependencies=["local-sandbox-gateway"], rules_excerpt="Use Tailwind.")])
     assert "**web-daily**" in text
     assert "branch: dev" in text
-    assert "bergantung pada: local-sandbox-gateway" in text
-    assert "Gunakan Tailwind." in text
+    assert "depends on: local-sandbox-gateway" in text
+    assert "Use Tailwind." in text
 
 
 def test_api_builds_prompt_from_registered_repo_and_refuses_unknown_repo(client: TestClient, db_session: Session, tmp_path: Path) -> None:
     repo_dir = tmp_path / "web"
     repo_dir.mkdir()
-    (repo_dir / "AGENTS.md").write_text("Aturan: jangan ubah routes.\n", encoding="utf-8")
+    (repo_dir / "AGENTS.md").write_text("Rule: do not change routes.\n", encoding="utf-8")
     web = Resource(canonical_name="web-x", resource_type="REPOSITORY", fingerprint="fp-web-x-prompt",
                    registry_status="REGISTERED", physical_path=str(repo_dir))
     gw = Resource(canonical_name="gateway-x", resource_type="SERVICE", fingerprint="fp-gw-x-prompt", registry_status="REGISTERED")
@@ -68,7 +68,7 @@ def test_api_builds_prompt_from_registered_repo_and_refuses_unknown_repo(client:
     prompt = ok.json()["prompt"]
     assert "TKT-7" in prompt and "Export" in prompt and "CSV" in prompt
     assert "gateway-x" in prompt
-    assert "Aturan: jangan ubah routes." in prompt
+    assert "Rule: do not change routes." in prompt
     assert "Tidak boleh ubah skema DB" in prompt
     assert "abc123" not in prompt
 
@@ -97,10 +97,10 @@ def test_task_repos_and_planned_repos_flow_into_the_prompt(client: TestClient, d
 
     body = client.post(f"/api/v1/work-tasks/{task['id']}/solution-prompt", json={}).json()
     assert "**web-links**" in body["prompt"]
-    assert "export-service" in body["prompt"] and "jangan mengasumsikan isinya" in body["prompt"]
+    assert "export-service" in body["prompt"] and "do not assume their contents" in body["prompt"]
     assert body["planned"] == ["export-service"]
 
-    refused = client.post("/api/v1/work-tasks", json={"title": "X", "repo_names": ["belum-ada"]})
+    refused = client.post("/api/v1/work-tasks", json={"title": "X", "repo_names": ["not-yet-there"]})
     assert refused.status_code == 422
     bad_ws = client.post("/api/v1/work-tasks", json={"title": "X", "workspace_id": "nope"})
     assert bad_ws.status_code == 422

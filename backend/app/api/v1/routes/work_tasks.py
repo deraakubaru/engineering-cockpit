@@ -53,12 +53,12 @@ class StageChange(BaseModel):
 def _check_links(db: Session, workspace_id: str | None, repo_names: list[str]) -> list[str]:
     """Repos are optional, but any repo named must be registered, and the workspace must exist."""
     if workspace_id and db.get(Workspace, workspace_id) is None:
-        raise HTTPException(status_code=422, detail="Workspace tidak ditemukan")
+        raise HTTPException(status_code=422, detail="Workspace not found")
     cleaned: list[str] = []
     for name in dict.fromkeys(n.strip() for n in repo_names if n.strip()):
         found = db.query(Resource).filter(Resource.resource_type == "REPOSITORY", Resource.canonical_name == name).first()
         if found is None:
-            raise HTTPException(status_code=422, detail=f"Repo '{name}' tidak terdaftar. Tambahkan sebagai repo rencana jika belum ada.")
+            raise HTTPException(status_code=422, detail=f"Repo '{name}' is not registered. Add it as a planned repo if it does not exist yet.")
         cleaned.append(name)
     return cleaned
 
@@ -180,7 +180,7 @@ def build_work_task_solution_prompt(task_id: str, req: SolutionPromptRequest, db
     for name in names:
         res = db.query(Resource).filter(Resource.resource_type == "REPOSITORY", Resource.canonical_name == name).one_or_none()
         if res is None:
-            raise HTTPException(status_code=422, detail=f"Repo '{name}' tidak terdaftar")
+            raise HTTPException(status_code=422, detail=f"Repo '{name}' is not registered")
         branch = None
         if res.physical_path:
             try:

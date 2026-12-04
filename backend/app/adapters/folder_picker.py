@@ -15,7 +15,7 @@ $owner.ShowInTaskbar = $true
 $owner.Show()
 $owner.Activate()
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
-$d.Description = 'Pilih folder repo'
+$d.Description = 'Choose a repo folder'
 $d.ShowNewFolderButton = $false
 $r = $d.ShowDialog($owner)
 $owner.Close()
@@ -39,7 +39,7 @@ def pick_folder() -> str | None:
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ProvisioningError(f"Dialog pilih folder tidak bisa dibuka: {exc}")
+        raise ProvisioningError(f"The folder dialog could not be opened: {exc}")
     if proc.returncode != 0:
-        raise ProvisioningError(f"Dialog pilih folder gagal: {(proc.stderr or '').strip()[-400:]}")
+        raise ProvisioningError(f"The folder dialog failed: {(proc.stderr or '').strip()[-400:]}")
     return proc.stdout.strip() or None

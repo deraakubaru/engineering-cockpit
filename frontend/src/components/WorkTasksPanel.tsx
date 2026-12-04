@@ -59,34 +59,34 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 space-y-3" data-testid="work-tasks">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-slate-200">Task aktif</h2>
+        <h2 className="text-sm font-semibold text-slate-200">Active tasks</h2>
         <button
           onClick={() => setAdding((v) => !v)}
           className="text-[11px] px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white"
         >
-          {adding ? 'Batal' : 'Task baru'}
+          {adding ? 'Cancel' : 'New task'}
         </button>
       </div>
 
       {adding && (
         <div className="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
           <input
-            aria-label="Judul task"
-            placeholder="Judul task"
+            aria-label="Task title"
+            placeholder="Task title"
             value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
             className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
           />
           <input
-            aria-label="Nomor referensi"
-            placeholder="Nomor referensi dari sistem luar (opsional)"
+            aria-label="Reference number"
+            placeholder="Reference number from the external system (optional)"
             value={draft.reference}
             onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
             className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
           />
           <textarea
-            aria-label="Deskripsi task"
-            placeholder="Paste deskripsi dari sistem luar"
+            aria-label="Task description"
+            placeholder="Paste the description from the external system"
             rows={4}
             value={draft.description}
             onChange={(e) => setDraft({ ...draft, description: e.target.value })}
@@ -98,7 +98,7 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
             disabled={!draft.title.trim()}
             className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40"
           >
-            Simpan task
+            Save task
           </button>
         </div>
       )}
@@ -109,9 +109,9 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
         </div>
       )}
 
-      {tasks === null && <div className="text-xs text-slate-500">Memuat task…</div>}
+      {tasks === null && <div className="text-xs text-slate-500">Loading tasks…</div>}
       {tasks !== null && tasks.length === 0 && !adding && (
-        <div className="text-xs text-slate-500">Belum ada task aktif. Klik &quot;Task baru&quot; untuk mulai.</div>
+        <div className="text-xs text-slate-500">No active tasks. Click &quot;New task&quot; to start.</div>
       )}
 
       <ul className="space-y-2">
@@ -127,7 +127,7 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
                     {t.title}
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Tahap {t.stage_index + 1} dari {t.stage_count}: {stageLabel(t.stage)}
+                    Stage {t.stage_index + 1} of {t.stage_count}: {stageLabel(t.stage)}
                   </div>
                 </div>
                 <div className="flex gap-2 shrink-0">
@@ -136,7 +136,7 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
                       onClick={() => onOpen(t.id)}
                       className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200"
                     >
-                      Buka
+                      Open
                     </button>
                   )}
                   {prev && (
@@ -145,7 +145,7 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
                       disabled={busyId === t.id}
                       className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40"
                     >
-                      Kembali
+                      Back
                     </button>
                   )}
                   {next && (
@@ -154,12 +154,12 @@ export const WorkTasksPanel: React.FC<{ onOpen?: (taskId: string) => void }> = (
                       disabled={busyId === t.id}
                       className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-700 hover:bg-emerald-600 text-white disabled:opacity-40"
                     >
-                      Lanjut: {stageLabel(next)}
+                      Next: {stageLabel(next)}
                     </button>
                   )}
                 </div>
               </div>
-              <div className="text-[11px] text-slate-400">Langkah berikutnya: {t.next_step}</div>
+              <div className="text-[11px] text-slate-400">Next step: {t.next_step}</div>
             </li>
           );
         })}

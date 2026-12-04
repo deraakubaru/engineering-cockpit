@@ -13,9 +13,9 @@ MAX_EVIDENCE_CHARS = 8000
 
 # Values that must never reach the agent or a saved prompt.
 _SECRET_PATTERNS = [
-    (re.compile(r"(?im)^(\s*(authorization|cookie|set-cookie|x-api-key|proxy-authorization)\s*:\s*).*$"), r"\1[DISENSOR]"),
-    (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]+"), r"\1[DISENSOR]"),
-    (re.compile(r"(?i)((?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*)[^\s'\"&,;]+"), r"\1[DISENSOR]"),
+    (re.compile(r"(?im)^(\s*(authorization|cookie|set-cookie|x-api-key|proxy-authorization)\s*:\s*).*$"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)((?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*)[^\s'\"&,;]+"), r"\1[REDACTED]"),
 ]
 
 
@@ -42,26 +42,26 @@ class Evidence:
 
 def _evidence_block(items: list[Evidence]) -> str:
     if not items:
-        return "(belum ada bukti yang dilampirkan)"
+        return "(no evidence attached yet)"
     parts = []
     for i, ev in enumerate(items, start=1):
         body = redact(ev.text.strip())
         if len(body) > MAX_EVIDENCE_CHARS:
-            body = body[:MAX_EVIDENCE_CHARS] + f"\n[dipotong: {len(ev.text)} karakter total]"
-        parts.append(f"### Bukti {i}: {ev.label.strip() or 'tanpa judul'}\n```text\n{body}\n```")
+            body = body[:MAX_EVIDENCE_CHARS] + f"\n[truncated: {len(ev.text)} characters in total]"
+        parts.append(f"### Evidence {i}: {ev.label.strip() or 'untitled'}\n```text\n{body}\n```")
     return "\n\n".join(parts)
 
 
 def _repo_block(repos: list[RepoContext]) -> str:
     if not repos:
-        return "(repo belum dipilih; minta operator menentukan repo sebelum mencari)"
+        return "(no repo selected yet; ask the operator to choose a repo before searching)"
     lines = []
     for r in repos:
         lines.append(f"- **{r.name}**")
-        lines.append(f"  - folder: {r.path or 'tidak diketahui'}")
-        lines.append(f"  - branch: {r.branch or 'tidak diketahui'}")
+        lines.append(f"  - folder: {r.path or 'unknown'}")
+        lines.append(f"  - branch: {r.branch or 'unknown'}")
         if r.dependencies:
-            lines.append(f"  - bergantung pada: {', '.join(r.dependencies)}")
+            lines.append(f"  - depends on: {', '.join(r.dependencies)}")
     return "\n".join(lines)
 
 
@@ -69,8 +69,8 @@ def _rules_block(repos: list[RepoContext]) -> str:
     chunks = []
     for r in repos:
         if r.rules_excerpt:
-            chunks.append(f"### Aturan repo {r.name}\n{redact(r.rules_excerpt[:MAX_RULES_CHARS])}")
-    return "\n\n".join(chunks) if chunks else "(tidak ada dokumen aturan repo)"
+            chunks.append(f"### Rules for repo {r.name}\n{redact(r.rules_excerpt[:MAX_RULES_CHARS])}")
+    return "\n\n".join(chunks) if chunks else "(no repo rules document)"
 
 
 def build_solution_prompt(
@@ -86,52 +86,52 @@ def build_solution_prompt(
     planned: list[tuple[str, str]] | None = None,
 ) -> str:
     planned_lines = "\n".join(
-        f"- **{name}** (belum ada di Cockpit; tidak ada folder atau branch yang bisa dicek): {purpose or 'tujuan belum dijelaskan'}"
+        f"- **{name}** (not in Cockpit yet; no folder or branch can be checked): {purpose or 'purpose not described'}"
         for name, purpose in (planned or [])
     )
-    planned_block = planned_lines or "(tidak ada repo rencana)"
-    return f"""# Tugas
-Referensi: {reference or '-'}
-Judul: {title}
+    planned_block = planned_lines or "(no planned repos)"
+    return f"""# Task
+Reference: {reference or '-'}
+Title: {title}
 
-Deskripsi asli dari sistem luar (apa adanya, bisa kurang lengkap):
+Original description from the external system (as-is, may be incomplete):
 ```text
-{description.strip() or '(kosong)'}
+{description.strip() or '(empty)'}
 ```
 
-# Lokasi (dari Cockpit; buka ini dulu sebelum mencari di tempat lain)
+# Locations (from Cockpit; open these first before searching anywhere else)
 {_repo_block(repos)}
 
-Repo rencana (belum dibuat; jangan mengasumsikan isinya):
+Planned repos (not created yet; do not assume their contents):
 {planned_block}
-- Modul: {module.strip() or '-'}
-- Fitur: {feature.strip() or '-'}
+- Module: {module.strip() or '-'}
+- Feature: {feature.strip() or '-'}
 
-# Kendala
-{constraints.strip() or '(tidak ada kendala tambahan yang dicatat)'}
+# Constraints
+{constraints.strip() or '(no extra constraints recorded)'}
 
-# Bukti
+# Evidence
 {_evidence_block(evidence)}
 
-# Aturan repo
+# Repo rules
 {_rules_block(repos)}
 
-# Aturan menjawab
-1. Buka file dan rute yang disebut di bagian Lokasi sebelum menyimpulkan apa pun.
-2. Setiap fakta harus menyebut file dan baris, atau nomor bukti yang mendukungnya.
-3. Jika bukti tidak cukup, tulis "tidak cukup bukti untuk ..." dan sebut bukti apa yang dibutuhkan.
-4. Jangan menyebut endpoint, tabel, kolom, atau file yang tidak ada di konteks ini atau di repo.
-5. Jangan mengubah file. Ini hanya analisis dan usulan.
+# Answer rules
+1. Open the files and routes named under Locations before concluding anything.
+2. Every fact must cite a file and line, or the evidence number that supports it.
+3. If the evidence is not enough, write "not enough evidence for ..." and say what evidence is needed.
+4. Do not mention endpoints, tables, columns, or files that are not in this context or in the repo.
+5. Do not modify any file. This is analysis and a proposal only.
 
-# Format jawaban
-## Fakta yang diverifikasi
-(setiap butir: fakta + file:baris atau nomor bukti)
+# Answer format
+## Verified facts
+(each item: the fact + file:line or evidence number)
 
-## Asumsi dan yang belum diketahui
-(setiap butir ditandai ASUMSI, dan sebut cara memverifikasinya)
+## Assumptions and unknowns
+(each item marked ASSUMPTION, with how to verify it)
 
-## Solusi awal
-- File yang akan diubah:
-- Perubahan yang diusulkan (ringkas):
-- Cara memverifikasi:
+## Initial solution
+- Files to change:
+- Proposed change (brief):
+- How to verify:
 """

@@ -8,12 +8,12 @@ beforeEach(() => {
   vi.spyOn(api, 'apiGet').mockResolvedValue([]);
 });
 
-const STAGES = ['DITERIMA', 'SOLUSI_AWAL', 'BRANCH_SIAP', 'PLANNING', 'DIKERJAKAN', 'DITEST', 'SIAP_SUBMIT', 'DISUBMIT'];
+const STAGES = ['RECEIVED', 'INITIAL_SOLUTION', 'BRANCH_READY', 'PLANNING', 'IN_PROGRESS', 'TESTING', 'READY_TO_SUBMIT', 'SUBMITTED'];
 
 const task: WorkTask = {
-  id: 't1', reference: 'TKT-42', title: 'Fix export', description: 'Export gagal', workspace_id: null, repo_names: [], planned_repos: [], stage: 'SOLUSI_AWAL', stage_index: 1,
-  stage_count: 8, next_step: 'Siapkan branch di repo terkait.', can_advance: true, created_at: null, updated_at: null,
-  submitted_at: null, history: [{ from: 'DITERIMA', to: 'SOLUSI_AWAL', at: '2026-12-04T10:00:00Z' }],
+  id: 't1', reference: 'TKT-42', title: 'Fix export', description: 'Export gagal', workspace_id: null, repo_names: [], planned_repos: [], stage: 'INITIAL_SOLUTION', stage_index: 1,
+  stage_count: 8, next_step: 'Prepare a branch in the related repos.', can_advance: true, created_at: null, updated_at: null,
+  submitted_at: null, history: [{ from: 'RECEIVED', to: 'INITIAL_SOLUTION', at: '2026-12-04T10:00:00Z' }],
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -25,8 +25,8 @@ describe('WorkTaskDetail', () => {
     render(<WorkTaskDetail taskId="t1" onBack={vi.fn()} />);
 
     expect(await screen.findByRole('heading', { name: 'Fix export' })).toBeInTheDocument();
-    expect(screen.getByText(/Tahap 2 dari 8/)).toBeInTheDocument();
-    expect(screen.getAllByText('akan dibahas')).toHaveLength(3);
+    expect(screen.getByText(/Stage 2 of 8/)).toBeInTheDocument();
+    expect(screen.getAllByText('to be designed')).toHaveLength(3);
   });
 
   it('saves edits to title and description', async () => {
@@ -35,10 +35,10 @@ describe('WorkTaskDetail', () => {
     const update = vi.spyOn(workTaskApi, 'update').mockResolvedValue({ ...task, title: 'Fix export CSV' });
     render(<WorkTaskDetail taskId="t1" onBack={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Perbarui task' }));
-    const title = screen.getByLabelText('Judul task');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit task' }));
+    const title = screen.getByLabelText('Task title');
     fireEvent.change(title, { target: { value: 'Fix export CSV' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(update).toHaveBeenCalledWith('t1', expect.objectContaining({ title: 'Fix export CSV', reference: 'TKT-42', description: 'Export gagal' })));
   });
@@ -48,7 +48,7 @@ describe('WorkTaskDetail', () => {
     vi.spyOn(workTaskApi, 'list').mockResolvedValue({ tasks: [task], stages: STAGES });
     const onBack = vi.fn();
     render(<WorkTaskDetail taskId="t1" onBack={onBack} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Kembali ke Workin/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Back to Workin/ }));
     expect(onBack).toHaveBeenCalled();
   });
 });

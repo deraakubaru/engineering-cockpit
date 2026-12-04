@@ -72,7 +72,7 @@ export const RepoProvisionPanel: React.FC<{
         mode === 'clone'
           ? await repoProvisionApi.clone(workspaceId, { url: url.trim(), name: name.trim() })
           : await repoProvisionApi.register(workspaceId, { path: picked ?? '' });
-      setDone(`${res.canonical_name} ditambahkan`);
+      setDone(`${res.canonical_name} added`);
       setUrl('');
       setName('');
       setPicked(null);
@@ -92,7 +92,7 @@ export const RepoProvisionPanel: React.FC<{
         onClick={() => setOpen(true)}
         className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white"
       >
-        Tambah repo
+        Add repo
       </button>
 
       {open && (
@@ -100,16 +100,16 @@ export const RepoProvisionPanel: React.FC<{
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Tambah repo"
+          aria-label="Add repo"
           onKeyDown={(e) => {
             if (e.key === 'Escape') setOpen(false);
           }}
         >
           <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-950 p-5 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-100">Tambah repo</h2>
+              <h2 className="text-sm font-semibold text-slate-100">Add repo</h2>
               <button onClick={() => setOpen(false)} className="text-xs text-slate-400 hover:text-slate-200">
-                Tutup
+                Close
               </button>
             </div>
 
@@ -120,14 +120,14 @@ export const RepoProvisionPanel: React.FC<{
                   onClick={() => setMode(m)}
                   className={`text-[11px] px-2.5 py-1 rounded-md ${mode === m ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'}`}
                 >
-                  {m === 'clone' ? 'Clone dari GitHub (buat baru)' : 'Daftarkan folder yang sudah ada'}
+                  {m === 'clone' ? 'Clone from GitHub (new folder)' : 'Register existing folder'}
                 </button>
               ))}
             </div>
 
             <label className="block text-[11px] text-slate-400">Workspace</label>
             <select
-              aria-label="Workspace tujuan"
+              aria-label="Target workspace"
               value={workspaceId}
               onChange={(e) => onWorkspaceChange(e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
@@ -137,13 +137,13 @@ export const RepoProvisionPanel: React.FC<{
                   {w.name}
                 </option>
               ))}
-              <option value={NEW_WORKSPACE}>+ Workspace baru… (buka Projects &amp; Workspaces)</option>
+              <option value={NEW_WORKSPACE}>+ New workspace… (opens Projects &amp; Workspaces)</option>
             </select>
 
             {mode === 'clone' ? (
               <>
                 <p className="text-[11px] text-slate-400">
-                  Mengunduh repo dari GitHub ke folder baru. Repo asli di GitHub tidak diubah.
+                  Downloads the repo from GitHub into a new folder. The GitHub repo itself is not changed.
                 </p>
                 <input
                   aria-label="URL GitHub"
@@ -154,32 +154,32 @@ export const RepoProvisionPanel: React.FC<{
                 />
                 <p className="text-[11px] text-slate-500">Format: https://github.com/owner/repo atau git@github.com:owner/repo</p>
                 <input
-                  aria-label="Nama folder baru"
-                  placeholder="Nama folder baru (misalnya: backend-export)"
+                  aria-label="New folder name"
+                  placeholder="New folder name (for example: backend-export)"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
                 />
                 <p className="text-[11px] text-slate-500 break-all">
-                  Lokasi: {root && name.trim() ? `${root}\\${name.trim()}` : 'isi nama folder untuk melihat lokasinya'}
+                  Location: {root && name.trim() ? `${root}\\${name.trim()}` : 'enter a folder name to see the location'}
                 </p>
               </>
             ) : (
               <>
                 <p className="text-[11px] text-slate-400">
-                  Folder ini sudah ada di root workspace dan sudah berupa repo git. Cockpit hanya mendaftarkannya, tidak
-                  mengubah isinya.
+                  This folder already exists under the workspace root and is a git repo. Cockpit only registers it and
+                  does not change its contents.
                 </p>
                 <button
                   onClick={() => void choose()}
                   className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200"
                 >
-                  Pilih folder dari komputer…
+                  Pick folder from this computer…
                 </button>
                 {picked ? (
-                  <div className="text-[11px] text-slate-300 break-all">Dipilih: {picked}</div>
+                  <div className="text-[11px] text-slate-300 break-all">Picked: {picked}</div>
                 ) : (
-                  <div className="text-[11px] text-slate-500">Belum ada folder yang dipilih.</div>
+                  <div className="text-[11px] text-slate-500">No folder picked yet.</div>
                 )}
               </>
             )}
@@ -189,7 +189,7 @@ export const RepoProvisionPanel: React.FC<{
               disabled={!canSubmit}
               className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40"
             >
-              {busy ? 'Memproses…' : mode === 'clone' ? 'Clone' : 'Daftarkan'}
+              {busy ? 'Working…' : mode === 'clone' ? 'Clone' : 'Register'}
             </button>
 
             {error && (

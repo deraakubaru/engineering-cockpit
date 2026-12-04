@@ -15,14 +15,14 @@ describe('SolutionPromptPanel', () => {
     const build = vi.spyOn(workTaskApi, 'solutionPrompt').mockResolvedValue({ prompt: '# Tugas\nisi', repos: ['web-daily'] });
     render(<SolutionPromptPanel taskId="t1" />);
 
-    fireEvent.change(await screen.findByLabelText('Cari repo'), { target: { value: 'web' } });
+    fireEvent.change(await screen.findByLabelText('Search repos'), { target: { value: 'web' } });
     fireEvent.click(screen.getByRole('button', { name: '+ web-daily' }));
-    fireEvent.change(screen.getByLabelText('Modul'), { target: { value: 'Export' } });
-    fireEvent.change(screen.getByLabelText('Kendala'), { target: { value: 'jangan ubah skema' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Tambah bukti' }));
-    fireEvent.change(screen.getByLabelText('Judul bukti 1'), { target: { value: 'Response API' } });
-    fireEvent.change(screen.getByLabelText('Isi bukti 1'), { target: { value: '500 Internal' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Susun prompt' }));
+    fireEvent.change(screen.getByLabelText('Module'), { target: { value: 'Export' } });
+    fireEvent.change(screen.getByLabelText('Constraints'), { target: { value: 'jangan ubah skema' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add evidence' }));
+    fireEvent.change(screen.getByLabelText('Evidence title 1'), { target: { value: 'Response API' } });
+    fireEvent.change(screen.getByLabelText('Evidence body 1'), { target: { value: '500 Internal' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Build prompt' }));
 
     await waitFor(() =>
       expect(build).toHaveBeenCalledWith('t1', {
@@ -30,7 +30,7 @@ describe('SolutionPromptPanel', () => {
         evidence: [{ label: 'Response API', text: '500 Internal' }],
       }),
     );
-    const box = await screen.findByLabelText('Prompt solusi');
+    const box = await screen.findByLabelText('Solution prompt');
     expect(box).toHaveValue('# Tugas\nisi');
     fireEvent.change(box, { target: { value: '# Tugas\nisi yang sudah diedit' } });
     expect(box).toHaveValue('# Tugas\nisi yang sudah diedit');

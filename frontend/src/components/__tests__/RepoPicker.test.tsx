@@ -12,7 +12,7 @@ describe('RepoPicker', () => {
   it('filters by typed text and adds a repo as a chip', () => {
     const onChange = vi.fn();
     render(<RepoPicker repos={repos} selected={[]} onChange={onChange} />);
-    fireEvent.change(screen.getByLabelText('Cari repo'), { target: { value: 'finance' } });
+    fireEvent.change(screen.getByLabelText('Search repos'), { target: { value: 'finance' } });
     expect(screen.queryByRole('button', { name: '+ web-daily' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '+ backend-finance-daily' }));
     expect(onChange).toHaveBeenCalledWith(['backend-finance-daily']);
@@ -22,7 +22,7 @@ describe('RepoPicker', () => {
     const onChange = vi.fn();
     render(<RepoPicker repos={repos} selected={['web-daily']} onChange={onChange} />);
     expect(screen.queryByRole('button', { name: '+ web-daily' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Hapus web-daily' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove web-daily' }));
     expect(onChange).toHaveBeenCalledWith([]);
   });
 });

@@ -82,7 +82,7 @@ export const DomainSidebar: React.FC<DomainSidebarProps> = ({
   return (
     <aside className="w-60 border-r border-slate-800/80 bg-slate-900/40 p-3 flex flex-col justify-between shrink-0 min-h-0 overflow-y-auto">
       <div className="space-y-4">
-        <NavGroup title="Mulai">
+        <NavGroup title="Start">
           <NavItem
             label="Workin'"
             icon={<Play className="w-4 h-4 text-emerald-400" />}
@@ -141,8 +141,8 @@ export const DomainSidebar: React.FC<DomainSidebarProps> = ({
         {/* Kept reachable, collapsed by default: nothing is removed, just out of the way. */}
         <details className="group">
           <summary className="cursor-pointer list-none px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-300 flex items-center justify-between">
-            <span>Lanjutan</span>
-            <span className="normal-case font-normal">klik untuk buka</span>
+            <span>More</span>
+            <span className="normal-case font-normal">click to open</span>
           </summary>
           <div className="mt-2 space-y-1">
             <NavItem

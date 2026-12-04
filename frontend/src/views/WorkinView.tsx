@@ -23,7 +23,7 @@ const Panel: React.FC<{ title: string; hint?: string; placeholder?: boolean; chi
   >
     <div className="flex items-center justify-between gap-2">
       <h2 className="text-sm font-semibold text-slate-200">{title}</h2>
-      {placeholder && <span className="text-[10px] uppercase tracking-wider text-slate-500">belum ada data</span>}
+      {placeholder && <span className="text-[10px] uppercase tracking-wider text-slate-500">no data yet</span>}
     </div>
     {hint && <p className="text-[11px] text-slate-500">{hint}</p>}
     {children}
@@ -51,7 +51,7 @@ export const WorkinView: React.FC<WorkinViewProps> = ({ overview, onNavigate }) 
       <div>
         <h1 className="text-xl font-bold text-slate-100">Workin&apos;</h1>
         <p className="text-xs text-slate-400 mt-1">
-          Mockup layout untuk mulai kerja. Angka di sini sudah real; bagian bergaris putus-putus belum punya data.
+          Start-of-work layout (mockup). Numbers are live; dashed panels have no data yet.
         </p>
       </div>
 
@@ -59,17 +59,17 @@ export const WorkinView: React.FC<WorkinViewProps> = ({ overview, onNavigate }) 
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
 
-        <Panel title="Service">
+        <Panel title="Services">
           <div className="text-2xl font-bold text-slate-100">
             {counts.running_services ?? 0}
-            <span className="text-sm font-normal text-slate-500"> / {counts.total_services ?? 0} jalan</span>
+            <span className="text-sm font-normal text-slate-500"> / {counts.total_services ?? 0} running</span>
           </div>
-          <Go label="Buka Runtime" onClick={() => onNavigate('RUNTIME')} />
+          <Go label="Open Runtime" onClick={() => onNavigate('RUNTIME')} />
         </Panel>
 
-        <Panel title="Perlu perhatian" hint="Repo yang punya perubahan belum di-commit.">
+        <Panel title="Needs attention" hint="Repos with uncommitted changes.">
           {attention.length === 0 ? (
-            <div className="text-xs text-slate-500">Semua repo bersih.</div>
+            <div className="text-xs text-slate-500">All repos are clean.</div>
           ) : (
             <ul className="space-y-1.5">
               {attention.slice(0, 6).map((r) => (
@@ -82,10 +82,10 @@ export const WorkinView: React.FC<WorkinViewProps> = ({ overview, onNavigate }) 
               ))}
             </ul>
           )}
-          <Go label="Buka Repositories" onClick={() => onNavigate('REPOS')} />
+          <Go label="Open Repositories" onClick={() => onNavigate('REPOS')} />
         </Panel>
 
-        <Panel title="Kejadian terakhir">
+        <Panel title="Recent events">
           {events.length === 0 ? (
             <div className="text-xs text-slate-500">Belum ada kejadian.</div>
           ) : (
@@ -99,12 +99,12 @@ export const WorkinView: React.FC<WorkinViewProps> = ({ overview, onNavigate }) 
           )}
         </Panel>
 
-        <Panel title="Dokumen dan drift" hint="Tugas dari Harness & Baselines. Butuh audit, jadi belum ditampilkan di sini." placeholder>
+        <Panel title="Docs and drift" hint="Tasks from Harness & Baselines. They need an audit, so they are not shown here yet." placeholder>
           <div className="text-xs text-slate-500">Jumlah tugas terbuka akan muncul di sini.</div>
-          <Go label="Buka Harness & Baselines" onClick={() => onNavigate('GOVERNANCE')} />
+          <Go label="Open Harness & Baselines" onClick={() => onNavigate('GOVERNANCE')} />
         </Panel>
 
-        <Panel title="Mulai cepat" hint="Lompat ke tempat yang paling sering dipakai.">
+        <Panel title="Quick start" hint="Jump to the places you use most.">
           <div className="flex flex-wrap gap-2">
             <Go label="Repositories" onClick={() => onNavigate('REPOS')} />
             <Go label="Runtime & Services" onClick={() => onNavigate('RUNTIME')} />

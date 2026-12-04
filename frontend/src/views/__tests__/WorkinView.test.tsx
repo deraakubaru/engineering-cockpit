@@ -21,18 +21,18 @@ describe('WorkinView', () => {
     expect(screen.getByText('2')).toBeInTheDocument();
     expect(screen.getByText(/backend-wms-daily/)).toBeInTheDocument();
     expect(screen.getByText('service stopped (port 8090)')).toBeInTheDocument();
-    expect(screen.getAllByText('belum ada data').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('no data yet').length).toBeGreaterThan(0);
   });
 
   it('jumps to the right page from its shortcuts', () => {
     const onNavigate = vi.fn();
     render(<WorkinView overview={overview} onNavigate={onNavigate} />);
-    fireEvent.click(within(screen.getByTestId('workin')).getByRole('button', { name: 'Buka Runtime' }));
+    fireEvent.click(within(screen.getByTestId('workin')).getByRole('button', { name: 'Open Runtime' }));
     expect(onNavigate).toHaveBeenCalledWith('RUNTIME');
   });
 
   it('renders without overview data', () => {
     render(<WorkinView overview={null} onNavigate={vi.fn()} />);
-    expect(screen.getByText('Semua repo bersih.')).toBeInTheDocument();
+    expect(screen.getByText('All repos are clean.')).toBeInTheDocument();
   });
 });

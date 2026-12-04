@@ -41,7 +41,7 @@ export const TaskLinksFields: React.FC<{ value: TaskLinks; onChange: (next: Task
           onChange={(e) => onChange({ ...value, workspace_id: e.target.value || null })}
           className="w-full bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
         >
-          <option value="">Belum dipilih</option>
+          <option value="">Not selected</option>
           {workspaces.map((w) => (
             <option key={w.id} value={w.id}>
               {w.name}
@@ -51,7 +51,7 @@ export const TaskLinksFields: React.FC<{ value: TaskLinks; onChange: (next: Task
       </label>
 
       <div className="space-y-1.5">
-        <span className="text-[11px] font-semibold text-slate-300">Repo yang disentuh (boleh dikosongkan dulu)</span>
+        <span className="text-[11px] font-semibold text-slate-300">Repos touched (can be left empty for now)</span>
         <RepoPicker
           repos={repos.map((r) => ({ id: r.id, canonical_name: r.canonical_name }))}
           selected={value.repo_names}
@@ -60,7 +60,7 @@ export const TaskLinksFields: React.FC<{ value: TaskLinks; onChange: (next: Task
       </div>
 
       <div className="space-y-2">
-        <span className="text-[11px] font-semibold text-slate-300">Repo baru (belum ada)</span>
+        <span className="text-[11px] font-semibold text-slate-300">New repos (not created yet)</span>
         {value.planned_repos.length > 0 && (
           <ul className="space-y-1">
             {value.planned_repos.map((p, i) => (
@@ -73,7 +73,7 @@ export const TaskLinksFields: React.FC<{ value: TaskLinks; onChange: (next: Task
                   onClick={() => onChange({ ...value, planned_repos: value.planned_repos.filter((_, j) => j !== i) })}
                   className="text-[11px] text-slate-400 hover:text-rose-300"
                 >
-                  Hapus
+                  Remove
                 </button>
               </li>
             ))}
@@ -81,21 +81,21 @@ export const TaskLinksFields: React.FC<{ value: TaskLinks; onChange: (next: Task
         )}
         <div className="flex flex-wrap gap-2">
           <input
-            aria-label="Nama repo baru"
-            placeholder="Nama repo (misalnya: export-service)"
+            aria-label="New repo name"
+            placeholder="Repo name (for example: export-service)"
             value={planName}
             onChange={(e) => setPlanName(e.target.value)}
             className="flex-1 min-w-[12rem] bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
           />
           <input
-            aria-label="Tujuan repo baru"
-            placeholder="Untuk apa (opsional)"
+            aria-label="New repo purpose"
+            placeholder="For what (optional)"
             value={planPurpose}
             onChange={(e) => setPlanPurpose(e.target.value)}
             className="flex-1 min-w-[12rem] bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200"
           />
           <button onClick={addPlanned} disabled={!planName.trim()} className="px-2.5 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40">
-            Tambah
+            Add
           </button>
         </div>
       </div>

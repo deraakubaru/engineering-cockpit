@@ -16,6 +16,11 @@ beforeEach(() => {
   vi.spyOn(repoApi, 'gitCheckoutIds').mockResolvedValue({ ids: ['r1'] });
 });
 
+const answerConfirm = async (label: string) => {
+  const dialog = await screen.findByRole('alertdialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: label }));
+};
+
 const open = async (branches: RepoBranches, hasOperatorToken = true) => {
   vi.spyOn(repoApi, 'branches').mockResolvedValue(branches);
   vi.spyOn(repoApi, 'services').mockResolvedValue({
@@ -24,43 +29,42 @@ const open = async (branches: RepoBranches, hasOperatorToken = true) => {
   const onRequestAuth = vi.fn();
   render(<RepoControlView repos={[repo]} hasOperatorToken={hasOperatorToken} onRequestAuth={onRequestAuth} />);
   // Wait for the branch list to load, not just for the select to exist.
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Branch untuk backend-wms-daily' })).toHaveValue('main'));
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Branch for backend-wms-daily' })).toHaveValue('main'));
   return { onRequestAuth };
 };
 
 describe('RepoControlView', () => {
   it('lets the operator pick another clean branch and switches after confirmation', async () => {
     const checkout = vi.spyOn(repoApi, 'checkout').mockResolvedValue({ switched: true, current: 'feat-x', previous: 'main' });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     await open(clean);
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Branch untuk backend-wms-daily' }), { target: { value: 'feat-x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ganti' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Branch for backend-wms-daily' }), { target: { value: 'feat-x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+    await answerConfirm('Switch');
 
     await waitFor(() => expect(checkout).toHaveBeenCalledWith('r1', 'feat-x'));
-    expect(await screen.findByText('Sekarang di feat-x')).toBeInTheDocument();
+    expect(await screen.findByText('Now on feat-x')).toBeInTheDocument();
   });
 
   it('does not switch when the operator cancels the confirmation', async () => {
     const checkout = vi.spyOn(repoApi, 'checkout');
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
     await open(clean);
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Branch untuk backend-wms-daily' }), { target: { value: 'feat-x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ganti' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Branch for backend-wms-daily' }), { target: { value: 'feat-x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
 
     expect(checkout).not.toHaveBeenCalled();
   });
 
   it('blocks switching while the working tree has uncommitted changes', async () => {
     await open(dirty);
-    expect(screen.getByRole('button', { name: 'Ganti' })).toBeDisabled();
-    expect(screen.getByText(/Ada perubahan belum di-commit/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Switch' })).toBeDisabled();
+    expect(screen.getByText(/Uncommitted changes/)).toBeInTheDocument();
   });
 
   it('disables branch and service controls without the operator key', async () => {
     await open(clean, false);
-    expect(screen.getByRole('button', { name: 'Ganti' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Switch' })).toBeDisabled();
     const service = screen.getByTestId('repo-backend-wms-daily');
     expect(within(service).getByRole('button', { name: 'Start' })).toBeDisabled();
     expect(within(service).getByRole('button', { name: 'Stop' })).toBeDisabled();
@@ -69,11 +73,11 @@ describe('RepoControlView', () => {
   it('shows the server reason when a switch is refused', async () => {
     const { ApiError } = await import('../../lib/api');
     vi.spyOn(repoApi, 'checkout').mockRejectedValue(new ApiError('POST', '/x', 422, { message: 'Commit or stash them yourself' }));
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     await open(clean);
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Branch untuk backend-wms-daily' }), { target: { value: 'feat-x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ganti' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Branch for backend-wms-daily' }), { target: { value: 'feat-x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+    await answerConfirm('Switch');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Commit or stash them yourself');
   });
@@ -83,11 +87,11 @@ describe('RepoControlView', () => {
     vi.spyOn(repoApi, 'services').mockResolvedValue({ services: [] });
     render(<RepoControlView repos={[repo]} hasOperatorToken onRequestAuth={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Buka' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
     expect(screen.getByTestId('repo-detail-backend-wms-daily')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'backend-wms-daily' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Kembali ke semua repository/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Back to all repositories/ }));
     expect(screen.getByTestId('repo-control')).toBeInTheDocument();
   });
 
@@ -102,11 +106,11 @@ describe('RepoControlView', () => {
     expect(screen.queryByTestId('repo-postman')).toBeNull();
     expect(screen.queryByTestId('repo-web-daily')).toBeNull(); // not in the git set either
 
-    const search = screen.getByRole('searchbox', { name: 'Cari repository' });
+    const search = screen.getByRole('searchbox', { name: 'Search repositories' });
     fireEvent.change(search, { target: { value: 'wms' } });
     expect(screen.getByTestId('repo-backend-wms-daily')).toBeInTheDocument();
     fireEvent.change(search, { target: { value: 'nothing-matches' } });
-    expect(screen.getByText(/Tidak ada repo yang cocok/)).toBeInTheDocument();
+    expect(screen.getByText(/No repos match/)).toBeInTheDocument();
   });
 });
 

@@ -230,7 +230,7 @@ class WorkTask(Base):
     reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
-    stage: Mapped[str] = mapped_column(String(32), default="DITERIMA", index=True)
+    stage: Mapped[str] = mapped_column(String(32), default="RECEIVED", index=True)
     stage_history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

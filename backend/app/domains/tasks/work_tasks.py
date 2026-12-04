@@ -9,27 +9,27 @@ from datetime import UTC, datetime
 from typing import Any
 
 STAGES: tuple[str, ...] = (
-    "DITERIMA",
-    "SOLUSI_AWAL",
-    "BRANCH_SIAP",
+    "RECEIVED",
+    "INITIAL_SOLUTION",
+    "BRANCH_READY",
     "PLANNING",
-    "DIKERJAKAN",
-    "DITEST",
-    "SIAP_SUBMIT",
-    "DISUBMIT",
+    "IN_PROGRESS",
+    "TESTING",
+    "READY_TO_SUBMIT",
+    "SUBMITTED",
 )
-DONE_STAGE = "DISUBMIT"
+DONE_STAGE = "SUBMITTED"
 
 # What the operator does next, per stage. Shown on the Workin' page.
 NEXT_STEP: dict[str, str] = {
-    "DITERIMA": "Minta solusi awal dari agent.",
-    "SOLUSI_AWAL": "Siapkan branch di repo terkait.",
-    "BRANCH_SIAP": "Minta rencana dari agent.",
-    "PLANNING": "Setujui rencana, lalu mulai mengerjakan.",
-    "DIKERJAKAN": "Jalankan runtime dan test.",
-    "DITEST": "Isi hasil test, lalu tandai siap submit.",
-    "SIAP_SUBMIT": "Salin solusi dan lampiran ke sistem luar.",
-    "DISUBMIT": "Selesai.",
+    "RECEIVED": "Request an initial solution from the agent.",
+    "INITIAL_SOLUTION": "Prepare a branch in the related repos.",
+    "BRANCH_READY": "Request a plan from the agent.",
+    "PLANNING": "Approve the plan, then start working.",
+    "IN_PROGRESS": "Run the runtime and tests.",
+    "TESTING": "Record the test results, then mark ready to submit.",
+    "READY_TO_SUBMIT": "Copy the solution and attachments to the external system.",
+    "SUBMITTED": "Done.",
 }
 
 

@@ -13,50 +13,50 @@ from app.domains.tasks.work_tasks import (
 )
 
 
-def _task(stage: str = "DITERIMA") -> SimpleNamespace:
+def _task(stage: str = "RECEIVED") -> SimpleNamespace:
     now = datetime(2026, 12, 4, tzinfo=UTC)
     return SimpleNamespace(stage=stage, stage_history=[], stage_changed_at=now, updated_at=now, submitted_at=None)
 
 
 def test_moves_one_stage_forward_and_records_history() -> None:
     task = _task()
-    apply_stage_change(task, "SOLUSI_AWAL")
-    assert task.stage == "SOLUSI_AWAL"
-    assert task.stage_history[0]["from"] == "DITERIMA"
-    assert task.stage_history[0]["to"] == "SOLUSI_AWAL"
+    apply_stage_change(task, "INITIAL_SOLUTION")
+    assert task.stage == "INITIAL_SOLUTION"
+    assert task.stage_history[0]["from"] == "RECEIVED"
+    assert task.stage_history[0]["to"] == "INITIAL_SOLUTION"
 
 
 def test_refuses_to_skip_a_stage() -> None:
     with pytest.raises(TaskStageError, match="one stage at a time"):
-        check_stage_change("DITERIMA", "PLANNING")
+        check_stage_change("RECEIVED", "PLANNING")
 
 
 def test_can_move_back_to_any_earlier_stage() -> None:
-    task = _task("DITEST")
+    task = _task("TESTING")
     apply_stage_change(task, "PLANNING")
     assert task.stage == "PLANNING"
 
 
 def test_refuses_same_stage_and_unknown_stage() -> None:
     with pytest.raises(TaskStageError, match="already"):
-        check_stage_change("DITERIMA", "DITERIMA")
+        check_stage_change("RECEIVED", "RECEIVED")
     with pytest.raises(TaskStageError, match="Unknown"):
-        check_stage_change("DITERIMA", "NOPE")
+        check_stage_change("RECEIVED", "NOPE")
 
 
 def test_submitting_sets_submitted_at() -> None:
-    task = _task("SIAP_SUBMIT")
-    apply_stage_change(task, "DISUBMIT")
+    task = _task("READY_TO_SUBMIT")
+    apply_stage_change(task, "SUBMITTED")
     assert task.submitted_at is not None
 
 
 def test_stage_order_is_the_documented_one() -> None:
-    assert STAGES[0] == "DITERIMA" and STAGES[-1] == "DISUBMIT" and len(STAGES) == 8
+    assert STAGES[0] == "RECEIVED" and STAGES[-1] == "SUBMITTED" and len(STAGES) == 8
 
 
 def test_api_create_edit_advance_and_hide_when_submitted(client: TestClient) -> None:
     created = client.post("/api/v1/work-tasks", json={"title": "Fix export", "reference": "TKT-42", "description": "Export gagal"}).json()
-    assert created["stage"] == "DITERIMA"
+    assert created["stage"] == "RECEIVED"
     assert created["reference"] == "TKT-42"
     assert created["next_step"]
 
@@ -64,8 +64,8 @@ def test_api_create_edit_advance_and_hide_when_submitted(client: TestClient) -> 
     assert edited["title"] == "Fix export (CSV)"
     assert edited["description"] == "Export gagal"
 
-    advanced = client.post(f"/api/v1/work-tasks/{created['id']}/stage", json={"stage": "SOLUSI_AWAL"}).json()
-    assert advanced["stage"] == "SOLUSI_AWAL"
+    advanced = client.post(f"/api/v1/work-tasks/{created['id']}/stage", json={"stage": "INITIAL_SOLUTION"}).json()
+    assert advanced["stage"] == "INITIAL_SOLUTION"
     assert len(advanced["history"]) == 1
 
     skip = client.post(f"/api/v1/work-tasks/{created['id']}/stage", json={"stage": "PLANNING"})

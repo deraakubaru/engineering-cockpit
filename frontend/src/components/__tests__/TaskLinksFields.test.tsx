@@ -11,9 +11,9 @@ describe('TaskLinksFields', () => {
     const onChange = vi.fn();
     render(<TaskLinksFields value={{ workspace_id: null, repo_names: [], planned_repos: [] }} onChange={onChange} />);
 
-    fireEvent.change(screen.getByLabelText('Nama repo baru'), { target: { value: 'export-service' } });
-    fireEvent.change(screen.getByLabelText('Tujuan repo baru'), { target: { value: 'service CSV' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Tambah' }));
+    fireEvent.change(screen.getByLabelText('New repo name'), { target: { value: 'export-service' } });
+    fireEvent.change(screen.getByLabelText('New repo purpose'), { target: { value: 'service CSV' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 
     expect(onChange).toHaveBeenCalledWith({ workspace_id: null, repo_names: [], planned_repos: [{ name: 'export-service', purpose: 'service CSV' }] });
   });
@@ -22,6 +22,6 @@ describe('TaskLinksFields', () => {
     vi.spyOn(api, 'apiGet').mockResolvedValue([]);
     render(<TaskLinksFields value={{ workspace_id: null, repo_names: [], planned_repos: [] }} onChange={vi.fn()} />);
     expect(screen.getByLabelText('Workspace')).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'Tambah' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
   });
 });
