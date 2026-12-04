@@ -31,7 +31,8 @@ describe('WorkTaskDetail', () => {
     const update = vi.spyOn(workTaskApi, 'update').mockResolvedValue({ ...task, title: 'Fix export CSV' });
     render(<WorkTaskDetail taskId="t1" onBack={vi.fn()} />);
 
-    const title = await screen.findByLabelText('Judul task');
+    fireEvent.click(await screen.findByRole('button', { name: 'Perbarui task' }));
+    const title = screen.getByLabelText('Judul task');
     fireEvent.change(title, { target: { value: 'Fix export CSV' } });
     fireEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }));
 
