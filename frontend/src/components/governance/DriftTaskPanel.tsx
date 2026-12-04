@@ -330,28 +330,44 @@ export const DriftTaskPanel: React.FC<DriftTaskPanelProps> = ({
       )}
 
       {groups.map(({ status, title }) => {
-        const items = tasks.tasks.filter((t) => t.status === status);
+        // A derived task that sits under a parent in this list is rendered inside the parent's card.
+        const liveKeys = new Set(tasks.tasks.map((t) => t.scope_key));
+        const items = tasks.tasks.filter((t) => t.status === status && !(t.parent && liveKeys.has(t.parent)));
         if (items.length === 0) return null;
         return (
           <section key={status} className="space-y-2">
             <h3 className="text-[11px] font-semibold text-slate-300">
               {title} ({items.length})
             </h3>
-            {items.map((t) => (
-              <TaskCard
-                key={t.scope_key}
-                task={t}
-                workspaceId={workspaceId}
-                latestRun={runs.find((r) => r.scope_key === t.scope_key)}
-                canMutate={canMutate}
-                busy={busyKey === t.scope_key}
-                copied={copiedKey === t.scope_key}
-                onCopy={() => void copy(t)}
-                onClaim={() => void act(t.scope_key, () => governanceApi.claimDriftTask(workspaceId, t.scope_key))}
-                onRelease={() => void act(t.scope_key, () => governanceApi.releaseDriftTask(workspaceId, t.scope_key))}
-                onRunStarted={(run) => setRuns((cur) => [run, ...cur])}
-              />
-            ))}
+            {items.map((t) => {
+              const children = tasks.tasks.filter((c) => c.parent === t.scope_key);
+              const card = (task: DriftTask) => (
+                <TaskCard
+                  key={task.scope_key}
+                  task={task}
+                  workspaceId={workspaceId}
+                  latestRun={runs.find((r) => r.scope_key === task.scope_key)}
+                  canMutate={canMutate}
+                  busy={busyKey === task.scope_key}
+                  copied={copiedKey === task.scope_key}
+                  onCopy={() => void copy(task)}
+                  onClaim={() => void act(task.scope_key, () => governanceApi.claimDriftTask(workspaceId, task.scope_key))}
+                  onRelease={() => void act(task.scope_key, () => governanceApi.releaseDriftTask(workspaceId, task.scope_key))}
+                  onRunStarted={(run) => setRuns((cur) => [run, ...cur])}
+                />
+              );
+              return (
+                <div key={t.scope_key} className="space-y-2">
+                  {card(t)}
+                  {children.length > 0 && (
+                    <div className="pl-6 space-y-2 border-l border-slate-800 ml-3" data-testid={`children-of-${t.scope_key}`}>
+                      <div className="text-[11px] text-slate-500">Caused by the problem above, check after fixing it:</div>
+                      {children.map((c) => card(c))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </section>
         );
       })}

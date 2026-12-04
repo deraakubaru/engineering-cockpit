@@ -134,6 +134,21 @@ def build_task_list(
             if other is not task and other["kind"] and task["tables"] and set(task["tables"]) & set(other["tables"])
         )
 
+    # Parent: a derived task hangs under the first root-cause task it shares a table with
+    # (sorted scope_key order, so the choice is deterministic). Roots are non-derived live tasks.
+    roots = {t["scope_key"] for t in tasks if t["kind"] and not t["derived"]}
+    by_key = {t["scope_key"]: t for t in tasks}
+    for task in tasks:
+        task["parent"] = None
+        task["children"] = []
+    for task in tasks:
+        if not task["derived"] or not task["kind"]:
+            continue
+        parent = next((key for key in task["related"] if key in roots), None)
+        if parent is not None:
+            task["parent"] = parent
+            by_key[parent]["children"].append(task["scope_key"])
+
     order = {"CLAIMED": 0, "OPEN": 1, "RESOLVED": 2}
     tasks.sort(key=lambda t: (order[t["status"]], t["derived"], t["scope_key"]))
     return {

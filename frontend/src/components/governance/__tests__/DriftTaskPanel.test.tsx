@@ -15,6 +15,8 @@ const task = (over: Partial<DriftTask>): DriftTask => ({
   tables: [],
   related: [],
   derived: false,
+  parent: null,
+  children: [],
   prompt: 'Task: fix drift scope HTTP:MISSING_FROM_GATEWAY',
   status: 'OPEN',
   claimed_by: null,
@@ -144,5 +146,17 @@ describe('DriftTaskPanel', () => {
   it('shows why a run failed', () => {
     renderPanel({ dispatches: [run({ status: 'FAILED', error: 'Agent command claude was not found on PATH.' })] });
     expect(screen.getByText(/Failed: Agent command claude was not found/)).toBeInTheDocument();
+  });
+
+  it('nests a derived task under its root cause instead of listing it separately', () => {
+    const root = task({ scope_key: 'DATABASE:LIVE_TABLE_MISSING', domain: 'DATABASE', classification_code: 'LIVE_TABLE_MISSING', status: 'OPEN', children: ['COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK'] });
+    const child = task({ scope_key: 'COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK', domain: 'COMPOSITE', classification_code: 'CORRELATED_PERSISTENCE_FAULT_RISK', kind: 'ACCEPT', derived: true, parent: 'DATABASE:LIVE_TABLE_MISSING', status: 'OPEN' });
+    render(
+      <DriftTaskPanel workspaceId="ws" tasks={{ ...LIST, tasks: [root, child], counts: { OPEN: 2, CLAIMED: 0, RESOLVED: 0 } }}
+        dispatches={[]} canMutate onRequestAuth={vi.fn()} onChanged={vi.fn()} />,
+    );
+    const nested = screen.getByTestId('children-of-DATABASE:LIVE_TABLE_MISSING');
+    expect(within(nested).getByTestId('task-COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK')).toBeInTheDocument();
+    expect(screen.getByText('Open (1)')).toBeInTheDocument();
   });
 });

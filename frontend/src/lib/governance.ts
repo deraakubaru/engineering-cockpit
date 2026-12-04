@@ -267,6 +267,9 @@ export interface DriftTask {
   related: string[];
   /** True for COMPOSITE scopes, which are consequences of the database/HTTP findings. */
   derived: boolean;
+  /** Root-cause task this derived task hangs under, if one is open. */
+  parent: string | null;
+  children: string[];
   prompt: string | null;
   status: 'OPEN' | 'CLAIMED' | 'RESOLVED';
   claimed_by: string | null;
