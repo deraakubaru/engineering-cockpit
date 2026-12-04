@@ -63,7 +63,15 @@ from app.api.v1.permissions import (
     get_promote_operator,
     get_transition_operator,
 )
-from app.db.models import DriftTaskClaim, Workspace
+from pydantic import BaseModel, Field
+
+from app.db.models import DriftTaskClaim, DriftTaskDispatch, Workspace
+from app.domains.governance.agent_dispatch import (
+    AgentDispatchError,
+    AgentRunBusyError,
+    serialize_dispatch,
+    start_dispatch,
+)
 from app.domains.governance.drift_tasks import build_task_list
 
 router = APIRouter()
@@ -276,6 +284,73 @@ def release_drift_task_endpoint(
     )
     db.commit()
     return {"released": bool(deleted)}
+
+
+class DriftDispatchRequest(BaseModel):
+    repo: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/workspaces/{workspace_id}/harness/drift-tasks/{scope_key}/dispatch")
+def dispatch_drift_task_endpoint(
+    workspace_id: str,
+    scope_key: str,
+    req: DriftDispatchRequest,
+    actor: str = Depends(get_candidate_operator),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Send a task you have claimed to a local agent, in a new git worktree on a new branch. Nothing is pushed."""
+    claim = (
+        db.query(DriftTaskClaim)
+        .filter(DriftTaskClaim.workspace_id == workspace_id, DriftTaskClaim.scope_key == scope_key)
+        .one_or_none()
+    )
+    if claim is None or claim.claimed_by != actor:
+        raise HTTPException(status_code=409, detail="Claim this task before sending it to an agent")
+    try:
+        plan = build_review_plan(audit_workspace_unified_drift(db, workspace_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    ws = db.get(Workspace, workspace_id)
+    tasks = build_task_list(plan, _claims_for(db, workspace_id), ws.name if ws else workspace_id)["tasks"]
+    task = next((t for t in tasks if t["scope_key"] == scope_key and t["status"] == "CLAIMED"), None)
+    if task is None:
+        raise HTTPException(status_code=409, detail="This task is no longer in the latest audit. Release it instead.")
+    if req.repo not in task["resources"]:
+        raise HTTPException(status_code=422, detail=f"Repo '{req.repo}' is not affected by this task")
+    try:
+        row = start_dispatch(
+            db,
+            workspace_id=workspace_id,
+            scope_key=scope_key,
+            repo_name=req.repo,
+            actor=actor,
+            prompt=task["prompt"],
+        )
+    except AgentRunBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except AgentDispatchError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return serialize_dispatch(row)
+
+
+@router.get("/workspaces/{workspace_id}/harness/drift-tasks/dispatches")
+def list_drift_dispatches_endpoint(workspace_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    rows = (
+        db.query(DriftTaskDispatch)
+        .filter(DriftTaskDispatch.workspace_id == workspace_id)
+        .order_by(DriftTaskDispatch.started_at.desc())
+        .limit(50)
+        .all()
+    )
+    return {"dispatches": [serialize_dispatch(r) for r in rows]}
+
+
+@router.get("/workspaces/{workspace_id}/harness/drift-tasks/dispatches/{dispatch_id}")
+def get_drift_dispatch_endpoint(workspace_id: str, dispatch_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    row = db.get(DriftTaskDispatch, dispatch_id)
+    if row is None or row.workspace_id != workspace_id:
+        raise HTTPException(status_code=404, detail="Dispatch not found")
+    return serialize_dispatch(row, include_log=True)
 
 
 @router.post("/workspaces/{workspace_id}/harness/baseline/candidate-with-review")

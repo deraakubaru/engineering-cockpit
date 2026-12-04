@@ -276,6 +276,22 @@ export interface DriftTaskList {
   counts: Record<'OPEN' | 'CLAIMED' | 'RESOLVED', number>;
 }
 
+/** One run of a local agent on a claimed task, in its own git worktree and branch. */
+export interface DriftDispatch {
+  id: string;
+  scope_key: string;
+  repo_name: string;
+  actor: string;
+  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+  branch: string;
+  worktree_path: string;
+  error: string | null;
+  exit_code: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+  log_tail?: string;
+}
+
 export const governanceApi = {
   mapping: (id: string) => apiGet<HarnessMapping>(`${ws(id)}/mapping`),
   blastRadius: (id: string, resourceId: string) =>
@@ -291,6 +307,11 @@ export const governanceApi = {
     apiPost<{ scope_key: string; claimed_by: string; claimed_at: string }>(
       `${ws(id)}/drift-tasks/${encodeURIComponent(scopeKey)}/claim`,
     ),
+  dispatchDriftTask: (id: string, scopeKey: string, repo: string) =>
+    apiPost<DriftDispatch>(`${ws(id)}/drift-tasks/${encodeURIComponent(scopeKey)}/dispatch`, { repo }),
+  driftDispatches: (id: string) => apiGet<{ dispatches: DriftDispatch[] }>(`${ws(id)}/drift-tasks/dispatches`),
+  driftDispatch: (id: string, dispatchId: string) =>
+    apiGet<DriftDispatch>(`${ws(id)}/drift-tasks/dispatches/${encodeURIComponent(dispatchId)}`),
   releaseDriftTask: (id: string, scopeKey: string) =>
     apiDelete<{ released: boolean }>(`${ws(id)}/drift-tasks/${encodeURIComponent(scopeKey)}/claim`),
   reviewPlan: (id: string) => apiGet<ReviewPlan>(`${ws(id)}/baseline/review-plan`),

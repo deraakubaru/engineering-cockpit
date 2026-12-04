@@ -35,7 +35,7 @@ def test_pre_alembic_database_is_stamped_and_keeps_data(tmp_path: Path) -> None:
     eng = _engine(tmp_path / "legacy.sqlite3")
     # How databases were created before Alembic: the schema of revision 0001, i.e. every
     # model table except those added by later revisions.
-    later = {"drift_task_claims"}
+    later = {"drift_task_claims", "drift_task_dispatches"}
     Base.metadata.create_all(bind=eng, tables=[t for t in Base.metadata.sorted_tables if t.name not in later])
     with eng.begin() as conn:
         conn.execute(
