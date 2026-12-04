@@ -61,6 +61,9 @@ class CockpitSettings(BaseModel):
         default_factory=lambda: Path(__file__).resolve().parents[3] / ".cockpit_data" / "cockpit_worker.lock"
     )
     local_operator_role: str = "operator"
+    # Drift task dispatch: the local agent CLI that runs a claimed drift task in a worktree.
+    agent_command: str = "claude"
+    agent_timeout_sec: int = 1800
     auth_adapter_type: str = "LOCAL"
     testing: bool = False
 

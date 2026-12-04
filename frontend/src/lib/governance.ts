@@ -262,6 +262,14 @@ export interface DriftTask {
   resources: string[];
   samples: { title: string | null; resource: string | null; severity: string }[];
   allowed_limitation_categories: string[];
+  tables: string[];
+  /** Scope keys of other open tasks that name one of the same database tables. */
+  related: string[];
+  /** True for COMPOSITE scopes, which are consequences of the database/HTTP findings. */
+  derived: boolean;
+  /** Root-cause task this derived task hangs under, if one is open. */
+  parent: string | null;
+  children: string[];
   prompt: string | null;
   status: 'OPEN' | 'CLAIMED' | 'RESOLVED';
   claimed_by: string | null;
@@ -276,7 +284,47 @@ export interface DriftTaskList {
   counts: Record<'OPEN' | 'CLAIMED' | 'RESOLVED', number>;
 }
 
+/** One run of a local agent on a claimed task, in its own git worktree and branch. */
+export interface DriftDispatch {
+  id: string;
+  scope_key: string;
+  repo_name: string;
+  actor: string;
+  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+  branch: string;
+  worktree_path: string;
+  error: string | null;
+  exit_code: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+  log_tail?: string;
+}
+
+/** One claim in an agent doc that does not match the folder it describes. Read-only. */
+export interface DocFinding {
+  doc: string;
+  line: number;
+  kind: 'PATH_MISSING' | 'REPO_COUNT_MISMATCH';
+  claim: string;
+  expected: string;
+  actual: string;
+}
+
+export interface DocCheckFolder {
+  label: string;
+  folder: string;
+  docs_checked: string[];
+  findings: DocFinding[];
+}
+
+export interface DocCheckResult {
+  workspace_id: string;
+  checks: DocCheckFolder[];
+  finding_count: number;
+}
+
 export const governanceApi = {
+  docCheck: (id: string) => apiGet<DocCheckResult>(`${ws(id)}/doc-check`),
   mapping: (id: string) => apiGet<HarnessMapping>(`${ws(id)}/mapping`),
   blastRadius: (id: string, resourceId: string) =>
     apiGet<BlastRadius>(`${ws(id)}/blast-radius/${encodeURIComponent(resourceId)}`),
@@ -291,6 +339,11 @@ export const governanceApi = {
     apiPost<{ scope_key: string; claimed_by: string; claimed_at: string }>(
       `${ws(id)}/drift-tasks/${encodeURIComponent(scopeKey)}/claim`,
     ),
+  dispatchDriftTask: (id: string, scopeKey: string, repo: string) =>
+    apiPost<DriftDispatch>(`${ws(id)}/drift-tasks/${encodeURIComponent(scopeKey)}/dispatch`, { repo }),
+  driftDispatches: (id: string) => apiGet<{ dispatches: DriftDispatch[] }>(`${ws(id)}/drift-tasks/dispatches`),
+  driftDispatch: (id: string, dispatchId: string) =>
+    apiGet<DriftDispatch>(`${ws(id)}/drift-tasks/dispatches/${encodeURIComponent(dispatchId)}`),
   releaseDriftTask: (id: string, scopeKey: string) =>
     apiDelete<{ released: boolean }>(`${ws(id)}/drift-tasks/${encodeURIComponent(scopeKey)}/claim`),
   reviewPlan: (id: string) => apiGet<ReviewPlan>(`${ws(id)}/baseline/review-plan`),

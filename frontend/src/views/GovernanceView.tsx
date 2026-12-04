@@ -6,22 +6,26 @@ import {
   type ActiveBaseline,
   type BaselineHistory,
   type HarnessMapping,
+  type DriftDispatch,
+  type DocCheckResult,
   type DriftTaskList,
   type UnifiedDrift,
 } from '../lib/governance';
 import { BaselineLifecyclePanel } from '../components/governance/BaselineLifecyclePanel';
 import { DriftFindingsPanel } from '../components/governance/DriftFindingsPanel';
 import { DriftTaskPanel } from '../components/governance/DriftTaskPanel';
+import { DocCheckPanel } from '../components/governance/DocCheckPanel';
 import { HarnessMappingPanel } from '../components/governance/HarnessMappingPanel';
 import type { ShowToast, WorkspaceItem } from '../shell/types';
 
-type Tab = 'BASELINE' | 'MAPPING' | 'DRIFT' | 'TASKS';
+type Tab = 'BASELINE' | 'MAPPING' | 'DRIFT' | 'TASKS' | 'DOCS';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'BASELINE', label: 'Baseline Lifecycle' },
   { id: 'MAPPING', label: 'Harness Mapping' },
   { id: 'DRIFT', label: 'Drift Findings' },
   { id: 'TASKS', label: 'Drift Tasks' },
+  { id: 'DOCS', label: 'Doc Check' },
 ];
 
 /** Loads one resource on demand; `reload` re-fetches, a workspace change resets it. */
@@ -60,6 +64,11 @@ const fetchBaseline = async (id: string): Promise<{ active: ActiveBaseline; hist
   return { active, history };
 };
 
+const fetchTasks = async (id: string): Promise<{ tasks: DriftTaskList; dispatches: DriftDispatch[] }> => {
+  const [tasks, runs] = await Promise.all([governanceApi.driftTasks(id), governanceApi.driftDispatches(id)]);
+  return { tasks, dispatches: runs.dispatches };
+};
+
 export interface GovernanceViewProps {
   workspaceId: string | null;
   workspaces: WorkspaceItem[];
@@ -82,9 +91,10 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
   const baseline = useLoader(workspaceId, tab === 'BASELINE', fetchBaseline);
   const mapping = useLoader<HarnessMapping>(workspaceId, tab === 'MAPPING', governanceApi.mapping);
   const drift = useLoader<UnifiedDrift>(workspaceId, tab === 'DRIFT', governanceApi.unifiedDrift);
-  const tasks = useLoader<DriftTaskList>(workspaceId, tab === 'TASKS', governanceApi.driftTasks);
+  const tasks = useLoader<{ tasks: DriftTaskList; dispatches: DriftDispatch[] }>(workspaceId, tab === 'TASKS', fetchTasks);
+  const docs = useLoader<DocCheckResult>(workspaceId, tab === 'DOCS', governanceApi.docCheck);
   const current =
-    tab === 'BASELINE' ? baseline : tab === 'MAPPING' ? mapping : tab === 'DRIFT' ? drift : tasks;
+    tab === 'BASELINE' ? baseline : tab === 'MAPPING' ? mapping : tab === 'DRIFT' ? drift : tab === 'TASKS' ? tasks : docs;
 
   if (!workspaceId) {
     return (
@@ -169,10 +179,12 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
       )}
       {tab === 'MAPPING' && mapping.data && <HarnessMappingPanel workspaceId={workspaceId} mapping={mapping.data} />}
       {tab === 'DRIFT' && drift.data && <DriftFindingsPanel drift={drift.data} />}
+      {tab === 'DOCS' && docs.data && <DocCheckPanel result={docs.data} />}
       {tab === 'TASKS' && tasks.data && (
         <DriftTaskPanel
           workspaceId={workspaceId}
-          tasks={tasks.data}
+          tasks={tasks.data.tasks}
+          dispatches={tasks.data.dispatches}
           canMutate={hasOperatorToken}
           onRequestAuth={onRequestAuth}
           onChanged={tasks.reload}

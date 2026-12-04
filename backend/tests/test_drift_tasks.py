@@ -127,3 +127,58 @@ def test_claim_requires_operator_token(workspace: str) -> None:
     anon = TestClient(app, base_url="http://127.0.0.1:8765")
     resp = anon.post(f"/api/v1/workspaces/{workspace}/harness/drift-tasks/HTTP:MISSING_FROM_GATEWAY/claim")
     assert resp.status_code == 401
+
+
+def _f(urn: str, domain: str, code: str, severity: str, title: str) -> dict:
+    return {
+        "finding_urn": urn, "severity": severity, "confidence": "CONFIRMED", "domain": domain,
+        "classification_code": code, "resource_canonical_name": "backend-x", "title": title,
+    }
+
+
+def test_composite_scope_is_derived_and_related_to_the_table_it_depends_on() -> None:
+    report = make_report([
+        _f("urn:cockpit:drift:rel:1", "DATABASE", "LIVE_TABLE_MISSING", "HIGH", "Database table 'sandbox_daily_pos.cache' live table missing"),
+        _f("urn:cockpit:drift:rel:2", "COMPOSITE", "CORRELATED_PERSISTENCE_FAULT_RISK", "HIGH",
+           "Correlated persistence fault risk on table 'sandbox_daily_pos.cache'"),
+        _f("urn:cockpit:drift:rel:3", "HTTP", "MISSING_FROM_GATEWAY", "HIGH", "HTTP endpoint 'GET /x' missing from gateway"),
+    ])
+    tasks = build_task_list(build_review_plan(report), [], "ws")["tasks"]
+    by_key = {t["scope_key"]: t for t in tasks}
+
+    composite = by_key["COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK"]
+    table = by_key["DATABASE:LIVE_TABLE_MISSING"]
+    assert composite["derived"] is True
+    assert table["derived"] is False
+    assert composite["related"] == ["DATABASE:LIVE_TABLE_MISSING"]
+    assert table["related"] == ["COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK"]
+    assert by_key["HTTP:MISSING_FROM_GATEWAY"]["related"] == []
+    # Root cause first, derived consequence after it
+    keys = [t["scope_key"] for t in tasks]
+    assert keys.index("DATABASE:LIVE_TABLE_MISSING") < keys.index("COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK")
+
+
+def test_derived_task_hangs_under_its_root_cause() -> None:
+    report = make_report([
+        _f("urn:cockpit:drift:rel:1", "DATABASE", "LIVE_TABLE_MISSING", "HIGH", "Database table 'sandbox_daily_pos.cache' live table missing"),
+        _f("urn:cockpit:drift:rel:2", "COMPOSITE", "CORRELATED_PERSISTENCE_FAULT_RISK", "HIGH",
+           "Correlated persistence fault risk on table 'sandbox_daily_pos.cache'"),
+        _f("urn:cockpit:drift:rel:3", "HTTP", "MISSING_FROM_GATEWAY", "HIGH", "HTTP endpoint 'GET /x' missing from gateway"),
+    ])
+    by_key = {t["scope_key"]: t for t in build_task_list(build_review_plan(report), [], "ws")["tasks"]}
+
+    composite = by_key["COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK"]
+    assert composite["parent"] == "DATABASE:LIVE_TABLE_MISSING"
+    assert by_key["DATABASE:LIVE_TABLE_MISSING"]["children"] == ["COMPOSITE:CORRELATED_PERSISTENCE_FAULT_RISK"]
+    assert by_key["HTTP:MISSING_FROM_GATEWAY"]["parent"] is None
+    assert by_key["HTTP:MISSING_FROM_GATEWAY"]["children"] == []
+
+
+def test_derived_task_with_no_shared_root_stays_top_level() -> None:
+    report = make_report([
+        _f("urn:cockpit:drift:rel:4", "COMPOSITE", "CORRELATED_PERSISTENCE_FAULT_RISK", "HIGH",
+           "Correlated persistence fault risk on table 'sandbox_daily_pos.cache'"),
+    ])
+    [task] = build_task_list(build_review_plan(report), [], "ws")["tasks"]
+    assert task["derived"] is True
+    assert task["parent"] is None

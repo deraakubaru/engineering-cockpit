@@ -169,6 +169,25 @@ class DriftTaskClaim(Base):
     claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class DriftTaskDispatch(Base):
+    """One run of a local agent on a claimed drift task, inside its own git worktree."""
+    __tablename__ = "drift_task_dispatches"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    workspace_id: Mapped[str] = mapped_column(String(36), index=True)
+    scope_key: Mapped[str] = mapped_column(String(160), index=True)
+    repo_name: Mapped[str] = mapped_column(String(200))
+    actor: Mapped[str] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(16))  # RUNNING | SUCCEEDED | FAILED
+    branch: Mapped[str] = mapped_column(String(200))
+    worktree_path: Mapped[str] = mapped_column(String(500))
+    log_path: Mapped[str] = mapped_column(String(500))
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class AuditLog(Base):
     """ADR-021, ADR-022 & ADR-044: Immutable Action & Security Audit Trail."""
     __tablename__ = "audit_logs"
