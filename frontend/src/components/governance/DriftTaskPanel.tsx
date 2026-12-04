@@ -11,6 +11,7 @@ import {
 const KIND_LABEL: Record<NonNullable<DriftTask['kind']>, string> = {
   ACCEPT: 'Confirmed HIGH',
   ACKNOWLEDGE: 'Unverified',
+  DOC_FIX: 'Doc fix (agent docs)',
 };
 
 const STATUS_STYLE: Record<DriftTask['status'], string> = {

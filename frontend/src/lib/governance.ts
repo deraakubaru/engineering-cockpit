@@ -255,7 +255,7 @@ const ws = (id: string) => `/workspaces/${encodeURIComponent(id)}/harness`;
 /** One drift scope as a work item. Status is derived by the server from the live audit. */
 export interface DriftTask {
   scope_key: string;
-  kind: 'ACCEPT' | 'ACKNOWLEDGE' | null;
+  kind: 'ACCEPT' | 'ACKNOWLEDGE' | 'DOC_FIX' | null;
   domain: string;
   classification_code: string;
   findings_count: number;

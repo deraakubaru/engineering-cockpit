@@ -43,6 +43,17 @@ _GUIDANCE: dict[str, str] = {
     ),
 }
 _DEFAULT_GUIDANCE = "Inspect each example, find the root cause, and fix it."
+_GUIDANCE.update({
+    "PATH_MISSING": (
+        "An agent doc links to or names a file that does not exist. If the file was renamed or moved, "
+        "update the doc to the real path. If it was deleted on purpose, remove the reference. "
+        "Do not create the missing file just to satisfy the link. Only edit the doc that is named."
+    ),
+    "REPO_COUNT_MISMATCH": (
+        "An agent doc states a number of Git repositories that does not match the folder. Update the number "
+        "in the doc to the real count, or list the repositories by name so the count cannot drift again."
+    ),
+})
 
 _CONSTRAINTS = (
     "- Work on a new git branch. Do not commit to main.\n"
@@ -101,7 +112,7 @@ def build_task_list(
     """
     claim_by_scope = {c["scope_key"]: c for c in claims}
     tasks: list[dict[str, Any]] = []
-    for kind, key in (("ACCEPT", "acceptance_scopes"), ("ACKNOWLEDGE", "acknowledgment_scopes")):
+    for kind, key in (("ACCEPT", "acceptance_scopes"), ("ACKNOWLEDGE", "acknowledgment_scopes"), ("DOC_FIX", "doc_scopes")):
         for scope in plan.get(key, []):
             task = _base_task(scope, kind)
             task["prompt"] = build_task_prompt(task, workspace_name)

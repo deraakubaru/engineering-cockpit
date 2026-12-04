@@ -74,7 +74,7 @@ from app.domains.governance.agent_dispatch import (
     start_dispatch,
 )
 from app.domains.governance.drift_tasks import build_task_list
-from app.domains.governance.doc_check import check_folder_docs
+from app.domains.governance.doc_check import build_doc_scopes, check_folder_docs
 
 router = APIRouter()
 
@@ -233,13 +233,8 @@ def _claims_for(db: Session, workspace_id: str) -> list[dict[str, Any]]:
 
 @router.get("/workspaces/{workspace_id}/harness/drift-tasks")
 def get_drift_tasks_endpoint(workspace_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Read-only: drift scopes as work items, with who claimed what and a ready-to-paste agent prompt."""
-    try:
-        plan = build_review_plan(audit_workspace_unified_drift(db, workspace_id))
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-    ws = db.get(Workspace, workspace_id)
-    return build_task_list(plan, _claims_for(db, workspace_id), ws.name if ws else workspace_id)
+    """Read-only: drift and doc problems as work items, with who claimed what and a ready-to-paste agent prompt."""
+    return _current_tasks(db, workspace_id)
 
 
 @router.post("/workspaces/{workspace_id}/harness/drift-tasks/{scope_key}/claim")
@@ -308,12 +303,7 @@ def dispatch_drift_task_endpoint(
     )
     if claim is None or claim.claimed_by != actor:
         raise HTTPException(status_code=409, detail="Claim this task before sending it to an agent")
-    try:
-        plan = build_review_plan(audit_workspace_unified_drift(db, workspace_id))
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-    ws = db.get(Workspace, workspace_id)
-    tasks = build_task_list(plan, _claims_for(db, workspace_id), ws.name if ws else workspace_id)["tasks"]
+    tasks = _current_tasks(db, workspace_id)["tasks"]
     task = next((t for t in tasks if t["scope_key"] == scope_key and t["status"] == "CLAIMED"), None)
     if task is None:
         raise HTTPException(status_code=409, detail="This task is no longer in the latest audit. Release it instead.")
@@ -355,9 +345,7 @@ def get_drift_dispatch_endpoint(workspace_id: str, dispatch_id: str, db: Session
     return serialize_dispatch(row, include_log=True)
 
 
-@router.get("/workspaces/{workspace_id}/harness/doc-check")
-def get_doc_check_endpoint(workspace_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Read-only: do the agent docs (AGENTS.md, README.md, ...) still match the folders they describe?"""
+def _collect_doc_checks(db: Session, workspace_id: str) -> list[dict[str, Any]]:
     ws = db.get(Workspace, workspace_id)
     if ws is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
@@ -381,11 +369,29 @@ def get_doc_check_endpoint(workspace_id: str, db: Session = Depends(get_db)) -> 
         seen.add(result["folder"])
         result["label"] = label
         checks.append(result)
+    return checks
+
+
+@router.get("/workspaces/{workspace_id}/harness/doc-check")
+def get_doc_check_endpoint(workspace_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Read-only: do the agent docs (AGENTS.md, README.md, ...) still match the folders they describe?"""
+    checks = _collect_doc_checks(db, workspace_id)
     return {
         "workspace_id": workspace_id,
         "checks": checks,
         "finding_count": sum(len(c["findings"]) for c in checks),
     }
+
+
+def _current_tasks(db: Session, workspace_id: str) -> dict[str, Any]:
+    """Drift scopes plus doc-problem scopes, joined with claims. Used by the list and by dispatch."""
+    try:
+        plan = build_review_plan(audit_workspace_unified_drift(db, workspace_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    plan["doc_scopes"] = build_doc_scopes(_collect_doc_checks(db, workspace_id))
+    ws = db.get(Workspace, workspace_id)
+    return build_task_list(plan, _claims_for(db, workspace_id), ws.name if ws else workspace_id)
 
 
 @router.post("/workspaces/{workspace_id}/harness/baseline/candidate-with-review")

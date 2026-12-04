@@ -13,6 +13,40 @@ import re
 from pathlib import Path
 from typing import Any
 
+_DOC_KIND_LABEL = {"PATH_MISSING": "Broken path", "REPO_COUNT_MISMATCH": "Repo count"}
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60]
+
+
+def build_doc_scopes(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One task scope per (folder, kind) so a doc problem can be claimed, prompted and dispatched like drift."""
+    scopes: list[dict[str, Any]] = []
+    for check in checks:
+        label = check.get("label", "")
+        by_kind: dict[str, list[dict[str, Any]]] = {}
+        for f in check["findings"]:
+            by_kind.setdefault(f["kind"], []).append(f)
+        for kind, items in sorted(by_kind.items()):
+            repo = None if label.startswith("workspace root") else label
+            scopes.append({
+                "scope_key": f"DOC:{kind}:{_slug(label)}",
+                "domain": "DOC",
+                "classification_code": kind,
+                "findings_count": len(items),
+                "resources": [repo] if repo else [],
+                "samples": [
+                    {"title": f"{_DOC_KIND_LABEL.get(kind, kind)}: {i['claim']} ({i['doc']}, line {i['line']})",
+                     "resource": repo, "severity": "MEDIUM"}
+                    for i in items[:5]
+                ],
+                "allowed_limitation_categories": [],
+                "tables": [],
+            })
+    return scopes
+
+
 DOC_FILES = ("AGENTS.md", "CLAUDE.md", "README.md", "INDEX.md", "docs/codebase/INDEX.md")
 KNOWN_EXTENSIONS = (".md", ".py", ".ts", ".tsx", ".js", ".jsx", ".json", ".yml", ".yaml", ".toml", ".ps1", ".php", ".go", ".sql")
 MAX_DOC_BYTES = 400_000
