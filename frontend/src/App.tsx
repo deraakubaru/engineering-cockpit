@@ -29,7 +29,9 @@ import {
 } from './shell/hooks';
 import type { NavDomain, ResourceItem, WorkspaceItem } from './shell/types';
 import { ToastBanner, useToast } from './shell/useToast';
-import { AuditLogView } from './views/AuditLogView';
+import { AuditPage } from './views/AuditPage';
+import { ObservabilityPage } from './views/ObservabilityPage';
+import { SettingsPage } from './views/SettingsPage';
 import { GovernanceView } from './views/GovernanceView';
 import { OverviewView } from './views/OverviewView';
 import { RegistryView } from './views/RegistryView';
@@ -74,10 +76,9 @@ function AppShell() {
 
   // Graph, Alerts, Sessions, Audit, Self-Health
   const [graphData, setGraphData] = useState<{ nodes: any[]; edges: any[] }>({ nodes: [], edges: [] });
-  const [alerts, setAlerts] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
-  const [auditLogs, setAuditLogs] = useState<any[]>([]);
-  const [selfHealth, setSelfHealth] = useState<any | null>(null);
+  // Bumped after a change so the pages that own their data (Observability, Audit, Settings) reload.
+  const [refreshToken, setRefreshToken] = useState(0);
 
   // Cross-domain navigation hints
 
@@ -177,19 +178,19 @@ function AppShell() {
         // Always fetch repositories itself: the Registry's category filter must not hide them.
         const wsParam = selectedWorkspaceId ? `workspace_id=${encodeURIComponent(selectedWorkspaceId)}&` : '';
         setResources(await apiGet<ResourceItem[]>(`/registry/resources?${wsParam}category=REPOSITORY`));
-      } else if (activeDomain === 'OBSERVABILITY') {
-        setAlerts(await apiGet<any[]>(`/alerts${wsQuery}`));
       } else if (activeDomain === 'SESSIONS') {
         setSessions(await apiGet<any[]>(`/sessions${wsQuery}`));
-      } else if (activeDomain === 'AUDIT') {
-        setAuditLogs(await apiGet<any[]>(`/audit-logs${wsQuery}`));
-      } else if (activeDomain === 'SETTINGS') {
-        setSelfHealth(await apiGet<any>('/self-health'));
       }
     } finally {
       setLoading(false);
     }
   }, [activeDomain, registryViewMode, selectedWorkspaceId, loadContextAndOverview, loadRegistry]);
+
+  // Pages that own their data reload on refreshToken; this is for changes made by an action.
+  const reloadAfterChange = useCallback(() => {
+    setRefreshToken((n) => n + 1);
+    return loadDomainData();
+  }, [loadDomainData]);
 
   useEffect(() => {
     loadDomainData();
@@ -265,7 +266,7 @@ function AppShell() {
       if (detailData?.shared_shell?.id) {
         setDetailData(await apiGet<any>(`/resources/${detailData.shared_shell.id}/detail`));
       }
-      await loadDomainData();
+      await reloadAfterChange();
     } catch (err: any) {
       showToast(`Action failed: ${err.message}`, 'error');
     }
@@ -305,7 +306,7 @@ function AppShell() {
         `Scan complete: ${res.repositories_found} Git repos & ${res.ntfs_junctions_detected?.length || 0} NTFS junctions verified read-only.`,
         'info'
       );
-      await loadDomainData();
+      await reloadAfterChange();
     } catch (err: any) {
       showToast(err.message, 'error');
     } finally {
@@ -338,7 +339,7 @@ function AppShell() {
         return;
       }
       showToast(res.message, res.status === 'BLOCKED' ? 'warn' : 'info');
-      await loadDomainData();
+      await reloadAfterChange();
       if (activeDomain === 'RESOURCE_DETAIL' && resourceId) {
         await handleOpenDetail(resourceId);
       }
@@ -501,10 +502,10 @@ function AppShell() {
 
           {/* System observability: alert inbox + monitoring snapshots (ADR-017..020) */}
           {activeDomain === 'OBSERVABILITY' && (
-            <SystemObservabilityPanel
-              alerts={alerts}
+            <ObservabilityPage
               selectedWorkspaceId={selectedWorkspaceId}
-              onRefresh={loadDomainData}
+              refreshToken={refreshToken}
+              onRefresh={reloadAfterChange}
               onOpenDetail={handleOpenDetail}
               onInspectLogsForResource={(sourceHint, levelHint) =>
                 openLogs({ source: sourceHint, level: levelHint || 'ERROR' })
@@ -563,7 +564,7 @@ function AppShell() {
               repos={resources.filter((r) => r.resource_type === 'REPOSITORY')}
               hasOperatorToken={auth.hasOperatorToken}
               onRequestAuth={auth.openAuthModal}
-              onReposChanged={() => loadDomainData()}
+              onReposChanged={() => reloadAfterChange()}
               onCreateWorkspace={goCreateWorkspace}
             />
           )}
@@ -581,18 +582,19 @@ function AppShell() {
           )}
 
           {activeDomain === 'AUDIT' && (
-            <AuditLogView
-              auditLogs={auditLogs}
+            <AuditPage
+              selectedWorkspaceId={selectedWorkspaceId}
+              refreshToken={refreshToken}
               onTestRestrictedAction={() => handleExecuteAction('script.execute_arbitrary')}
+              showToast={showToast}
             />
           )}
 
           {/* Settings & configuration: self-health, backups & platform policy */}
           {activeDomain === 'SETTINGS' && (
-            <SettingsConfigPanel
-              selfHealth={selfHealth}
+            <SettingsPage
               overview={overview}
-              onRefreshSelfHealth={async () => setSelfHealth(await apiGet<any>('/self-health'))}
+              refreshToken={refreshToken}
               onRequestConfirm={setConfirmRequest}
               showToast={showToast}
             />

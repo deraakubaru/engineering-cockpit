@@ -46,6 +46,7 @@ Setiap irisan harus lulus semua tes frontend dan `tsc` sebelum lanjut.
 
 ## 3a. Status
 
+- Irisan 2: selesai untuk Observability, Audit, dan Settings. Masing-masing jadi halaman yang memiliki datanya (`views/ObservabilityPage.tsx`, `AuditPage.tsx`, `SettingsPage.tsx`). App menyimpan satu `refreshToken` yang dinaikkan setelah aksi. **Sessions ditunda**: Overview juga memakai daftar sesi dari App, jadi dipindah bersama Overview di irisan 4.
 - Irisan 1: selesai. Empat state hint dipindah ke `NavIntent`. Perilaku lama dipertahankan (source dan level tetap kalau tidak dikirim). 91 tes frontend lulus.
 
 ## 4. Aturan
