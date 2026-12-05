@@ -39,13 +39,18 @@ Status: **draft untuk direview.** Keputusan di sini belum diterapkan ke kode.
 
 ## 5. Urutan
 
-1. TanStack Query dan React Router, sambil merapikan App.
-2. Claude Agent SDK untuk runner agent.
-3. MCP server dari Cockpit.
-4. Tes end-to-end.
-5. Tauri, sebelum dipakai orang lain.
+1. Refactor App: pindah state domain ke React Router dan halaman masing-masing.
+2. TanStack Query.
+3. Claude Agent SDK untuk runner agent.
+4. MCP server dari Cockpit.
+5. Tes end-to-end.
+6. Tauri, sebelum dipakai orang lain.
 
-## 6. Pertanyaan terbuka
+## 6. Keputusan
 
-- Apakah sebagian kode App yang besar perlu direfaktor dulu sebelum TanStack Query dan Router, atau dilakukan bersamaan?
+- **Refactor App dulu.** State domain di App dipindah ke router dan halaman masing-masing sebelum TanStack Query masuk. Supaya query baru tidak ditulis di atas struktur yang sama.
+- **Referensi:** [builderz-labs/mission-control](https://github.com/builderz-labs/mission-control) (MIT, alpha). Dipakai untuk membandingkan pola task, review, MCP, dan CLI. Lihat [document/REFERENCES.md](REFERENCES.md).
+
+## 7. Pertanyaan terbuka
+
 - Target OS pertama setelah Windows untuk Tauri: macOS, Linux, atau keduanya?
