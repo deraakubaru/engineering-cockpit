@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { NavIntentProvider, useNavIntent } from './shell/navIntent';
 import { RepoControlView } from './views/RepoControlView';
 import { WorkinView } from './views/WorkinView';
 import { apiGet, apiPost } from './lib/api';
@@ -36,8 +37,15 @@ import { ResourceDetailView } from './views/ResourceDetailView';
 
 const DEFAULT_DETAIL_TABS = ['Overview', 'Relationships', 'Configuration', 'Activity'];
 
-export default function App() {
+function AppShell() {
   const [initialUrl] = useState(getInitialUrlState);
+  const { intent, setIntent } = useNavIntent();
+  const logsIntent = intent?.type === 'logs' ? intent : null;
+  const qualityIntent = intent?.type === 'quality' ? intent : null;
+  const logSourceHint = logsIntent?.source ?? null;
+  const logLevelHint = logsIntent?.level ?? null;
+  const logsSubTab = logsIntent?.subTab ?? 'LOGS';
+  const qualityRepoHint = qualityIntent?.repo ?? null;
 
   // ADR-002 & ADR-004: Hybrid Workspace Context & Navigation State (synced to URL)
   const [activeDomain, setActiveDomain] = useState<NavDomain>(initialUrl.domain);
@@ -72,10 +80,6 @@ export default function App() {
   const [selfHealth, setSelfHealth] = useState<any | null>(null);
 
   // Cross-domain navigation hints
-  const [logSourceHint, setLogSourceHint] = useState<string | null>(null);
-  const [logLevelHint, setLogLevelHint] = useState<string | null>(null);
-  const [logsSubTab, setLogsSubTab] = useState<'LOGS' | 'EVENTS'>('LOGS');
-  const [qualityRepoHint, setQualityRepoHint] = useState<string | null>(null);
 
   const [loading, setLoading] = useState<boolean>(false);
   const [confirmRequest, setConfirmRequest] = useState<RiskConfirmRequest | null>(null);
@@ -104,14 +108,18 @@ export default function App() {
   };
 
   const openQuality = (repoName: string) => {
-    setQualityRepoHint(repoName);
+    setIntent({ type: 'quality', repo: repoName });
     setActiveDomain('QUALITY');
   };
 
   const openLogs = (opts: { source?: string | null; level?: string | null; subTab?: 'LOGS' | 'EVENTS' } = {}) => {
-    if (opts.source !== undefined) setLogSourceHint(opts.source);
-    if (opts.level !== undefined) setLogLevelHint(opts.level);
-    setLogsSubTab(opts.subTab ?? 'LOGS');
+    // Keep the previous source and level when the caller does not pass them, as before.
+    setIntent({
+      type: 'logs',
+      source: opts.source !== undefined ? opts.source : (logsIntent?.source ?? null),
+      level: opts.level !== undefined ? opts.level : (logsIntent?.level ?? null),
+      subTab: opts.subTab ?? 'LOGS',
+    });
     setActiveDomain('LOGS');
   };
 
@@ -609,5 +617,13 @@ export default function App() {
         />
       </div>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <NavIntentProvider>
+      <AppShell />
+    </NavIntentProvider>
   );
 }

@@ -37,12 +37,16 @@ Masalahnya:
 
 Setiap irisan harus lulus semua tes frontend dan `tsc` sebelum lanjut.
 
-1. **Logs dan Quality.** Hint lintas halaman dipindah ke parameter route. Halaman pemilik state tidak lagi bergantung pada App.
+1. **Logs dan Quality.** Hint lintas halaman dipindah ke `NavIntent` (context kecil di `shell/navIntent.tsx`), bukan ke state App. Router belum dipakai di irisan ini, jadi tidak bergantung pada parameter route. **Selesai.**
 2. **Alerts, Sessions, Audit, Settings.** Pindah ke halaman masing-masing. Hapus dari `loadDomainData`.
 3. **Registry dan detail resource.** Yang paling banyak dipakai lintas halaman. Dikerjakan setelah irisan 1 dan 2.
 4. **Overview dan workspace.** Data workspace dipindah ke hook sendiri.
 5. **Router.** Navigasi pindah ke React Router dan URL tetap kompatibel (`?domain=`, `?ws=`, `?cat=`). Tes App yang sekarang mengecek `window.location.search` harus tetap lolos.
 6. **TanStack Query.** Setelah irisan 1 sampai 5 selesai, tidak sebelumnya.
+
+## 3a. Status
+
+- Irisan 1: selesai. Empat state hint dipindah ke `NavIntent`. Perilaku lama dipertahankan (source dan level tetap kalau tidak dikirim). 91 tes frontend lulus.
 
 ## 4. Aturan
 
